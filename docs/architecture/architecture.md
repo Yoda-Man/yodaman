@@ -358,7 +358,7 @@ Support modules under `backend/interfaces/support/`:
 | Module | File | Purpose |
 |--------|------|---------|
 | **fileUploadService** | `fileUploadService.js` | Temp uploads for Chat attachments, with Multer. Accepts `.dart`, `.js`, `.ts`, `.json`, `.yaml`, `.md`, `.log`, `.txt` up to 5 MB, deletes temp files after 1 hour, and links files to tasks. |
-| **gitService** | `gitService.js` | Git reads via simple-git: commit history, blame, change frequency, heatmap data, the timeline for Holocron's history slider, commit diffs and branch info. |
+| **gitService** | `gitService.js` | Git reads via simple-git: commit history, heatmap data, the timeline for Holocron's history slider, commit diffs and branch info. |
 | **searchRouter** | `searchRouter.js` | HTTP endpoints for search (`/api/search`, `/code`, `/docs`, `/stream`). Each calls `SearchPipeline.search` with a retrieval mode and shapes the response; it holds no search logic of its own. `/stream` then hands the same results to `SearchSummary`, which has the local model summarise them. |
 
 ### 3. Core Layer (`backend/core/`)
@@ -427,7 +427,7 @@ The Stardust layer connects YodaMan to OpenSpec, an external spec-driven change 
 | Module | File | Purpose |
 |--------|------|---------|
 | **StardustLive** | `StardustLive.js` | Real-time dashboard backend. Watches the `openspec/` directory with chokidar, builds change-board snapshots (task progress, status `proposed`, `validated` or `applied`, validation results kept per workspace, graph freshness; `changes/archive/` is skipped), parses operation-grouped spec deltas, and pushes live updates over WebSocket at `/api/stardust/live`. The upgrade passes the REST gates (OriginPolicy and the pairing token), and a `projectRoot` that is not a registered workspace closes the socket with code `1008`. A watcher is released when its last client leaves. `resolveProjectRoot` is the one check every Stardust route uses for `projectRoot`. REST fallbacks: `GET /api/stardust/board`, `GET /api/stardust/deltas/:name`, `PUT /api/stardust/validation/:name`. |
-| **StardustWrapper** | `StardustWrapper.js` | Runs the OpenSpec CLI as a child process for `diagnose`, `validate`, `archive`, `list`, `init` and `install`, preferring a global `openspec` and falling back to `npx openspec`. Propose does not call the CLI: `proposeChange` in `stardustRoutes.js` (and `ToolBox.specPropose`) writes the template files itself. |
+| **StardustWrapper** | `StardustWrapper.js` | Runs the OpenSpec CLI as a child process for `diagnose`, `validate`, `archive`, `list`, `init` and `install`, preferring a global `openspec` and falling back to `npx --no openspec`, which never downloads a package. Propose does not call the CLI: `proposeChange` in `stardustRoutes.js` (and `ToolBox.specPropose`) writes the template files itself. |
 | **SpecDrift** | `SpecDrift.js` | Compares intended architecture (file references in OpenSpec specs) with actual architecture (the Graphify graph). Reports `staleReferences` (a spec cites a file the graph has never seen) and `undocumented` (files with at least two dependents that no spec cites). |
 | **SpecBaseline** | `SpecBaseline.js` | Drafts first OpenSpec specs for a workspace that has none: one capability per top-level module from the graph (six by default, at most twelve), its key code from the search pipeline, and the text from the local model (`LocalModel`). Writes nothing itself; callers put each draft through the approval gate. |
 

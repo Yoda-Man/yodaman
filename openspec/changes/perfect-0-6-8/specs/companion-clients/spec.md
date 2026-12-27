@@ -1,5 +1,57 @@
 ## MODIFIED Requirements
 
+### Requirement: Mobile connect and pairing
+The mobile app SHALL start with runtime URL `http://127.0.0.1:3090` and an empty pairing token, and SHALL accept a pasted `yodaman://pair` link to fill both. Connect SHALL load status, health, projects and readiness and select the first project.
+
+#### Scenario: Pairing link
+- **WHEN** the user pastes `yodaman://pair?url=...&token=...` into the Runtime URL field and taps `Use pairing link`
+- **THEN** the URL and token fields are replaced with the link's `url` and `token`
+
+#### Scenario: Bad pairing link
+- **WHEN** the field does not start with `yodaman://pair`, or the link lacks `url` or `token`
+- **THEN** an alert `Pairing link failed` shows `Paste a yodaman://pair link into the Runtime URL field first.` or `Pairing link is missing url or token.`
+
+#### Scenario: Selected workspace
+- **WHEN** the user selects a workspace
+- **THEN** it is remembered by its path, and every request is scoped to that path
+
+#### Scenario: Request failure
+- **WHEN** any request fails
+- **THEN** an alert shows the error
+- **AND** only when the runtime gave no answer (the error has no HTTP `status`) does the header pill turn `Offline` and a `Runtime unavailable` notice tell the user to start the desktop app and check the URL and token; an answer such as an unregistered workspace leaves the connection shown as online
+
+### Requirement: Client method surface
+The client object SHALL expose methods for status, projects, ask, search, reindex, tasks, approvals, policy, audit, logs, Graphify, health, readiness, plugins and the read-only Stardust routes, each mapped to one HTTP call with fixed defaults.
+
+#### Scenario: Workspace and query methods
+- **WHEN** `addProject(p)`, `removeProject(p)` and `updateProjectPath(p, n)` are called
+- **THEN** they send `POST`, `DELETE` and `PUT` to `/api/projects` with bodies `{path}` and `{path, nextPath}`
+- **AND** `ask(q, id)` posts `{question, projectId}` to `/api/ask`, and `search(q, project, top)` sends `GET /api/search?query=...` adding `project` and `top` only when given
+
+#### Scenario: Task and audit methods
+- **WHEN** `approve(id, ok)`, `cancel(id)`, `taskEvents(id)`, `audit()`, `logs()`, `clearTasks()` and `clearAudit()` are called
+- **THEN** they send `POST /api/agent/approve {taskId, approved}`, `POST /api/agent/cancel {taskId}`, `GET /api/agent/tasks/<encoded id>/events`, `GET /api/audit?limit=25`, `GET /api/logs?limit=200`, `DELETE /api/agent/tasks` and `DELETE /api/audit`
+
+#### Scenario: Graphify methods
+- **WHEN** the Graphify methods are called
+- **THEN** `graphifyStatus`, `graphifyReport`, `graphifyBuildStatus`, `graphifyArtifact` and `graphifyMap` (default `limit` 80) use `GET /api/graphify/...` query strings
+- **AND** `graphifyBuild`, `graphifyQuery`, `graphifyExplain`, `graphifyPath` and `graphifyAffected` (defaults `depth` 2, `relations` []) `POST` JSON to `/api/graphify/build`, `/query`, `/explain`, `/path` and `/affected`
+
+### Requirement: Shared client factory
+`shared/yodamanClient.js` SHALL export `API_PATHS`, `createYodaManClient(runtimeUrl, options)`, `describeApproval`, `readEventStream` and `requestJson`. Every request SHALL join the runtime URL, with one trailing slash removed, to an `/api/...` path and send `Content-Type: application/json`.
+
+#### Scenario: Request with a pairing token
+- **WHEN** a client is created with `createYodaManClient('http://192.168.1.20:3090/', { pairingToken: 'abc' })` and `status()` is called
+- **THEN** it sends `GET http://192.168.1.20:3090/api/status` with headers `Content-Type: application/json` and `X-YodaMan-Token: abc`
+
+#### Scenario: No token
+- **WHEN** a client is created without `options.pairingToken`
+- **THEN** no `X-YodaMan-Token` header is sent
+
+#### Scenario: Published paths
+- **WHEN** a consumer reads `API_PATHS`
+- **THEN** it maps `status`, `diagnostics`, `pairing`, `projects`, `ask`, `search`, `reindex`, `approve`, `cancel`, `tasks`, `pendingApprovals`, `policy`, `audit`, `health`, `readiness`, `plugins` and the five `stardust*` keys to `/api/status`, `/api/desktop/diagnostics`, `/api/pairing`, `/api/projects`, `/api/ask`, `/api/search`, `/api/reindex`, `/api/agent/approve`, `/api/agent/cancel`, `/api/agent/tasks`, `/api/agent/pending-approvals`, `/api/policy`, `/api/audit`, `/api/health`, `/api/readiness`, `/api/plugins` and `/api/stardust/{board,drift,compose,context,diagnose}`
+
 ### Requirement: Extension ask, search and agent tasks
 The extension SHALL scope ask, search, reindex and agent tasks to the first workspace folder path. Agent tasks SHALL stream events into the output channel and gate each `awaiting_approval` event on a modal Approve or Reject choice that shows what will happen: the diff for a file, else the tool and its arguments (`describeApproval` in `shared/yodamanClient.js`).
 
@@ -54,7 +106,7 @@ The extension SHALL scope ask, search, reindex and agent tasks to the first work
 - **THEN** it posts `approve(taskId, choice === 'Approve')` and shows `YodaMan: approved <title>.` or `YodaMan: rejected <title>.`
 
 ### Requirement: Mobile tabs
-The app SHALL show six tabs: `Connect`, `Ask`, `Stardust`, `Impact`, `Tasks` and `Approvals`. Stardust and Impact SHALL only read; the only write SHALL be approving or rejecting a proposal after an alert confirmation.
+The app SHALL show six tabs: `Connect`, `Ask`, `Stardust`, `Impact`, `Tasks` and `Approvals`. Stardust and Impact SHALL only read; the only writes SHALL be approving or rejecting a proposal, after an alert confirmation, and cancelling a task.
 
 #### Scenario: Ask and search
 - **WHEN** the user asks or searches on the Ask tab

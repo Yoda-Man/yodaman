@@ -233,6 +233,13 @@ describe('a graphify that is installed but cannot start', () => {
         });
     });
 
+    unix('an error printed instead of a version is not a version', async () => {
+        const failing = fakeGraphify('#!/bin/sh\necho "Error: broken install"\nexit 1\n');
+        await withPath([failing], async () => {
+            expect((await dependencyChecker.locate('graphify')).found).toBe(false);
+        });
+    });
+
     unix('a graphify that starts is reported installed', async () => {
         const working = fakeGraphify('#!/bin/sh\necho "usage: graphify"\n');
         await withPath([working], async () => {

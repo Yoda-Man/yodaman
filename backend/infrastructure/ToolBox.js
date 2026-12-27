@@ -43,11 +43,12 @@ const DEFAULT_ALLOWED_EXECUTABLES = [
  * evaluation is refused.
  */
 const INLINE_EVAL_FLAGS = {
-    node: ['-e', '--eval', '-p', '--print'],
-    python: ['-c'],
-    python3: ['-c'],
-    ruby: ['-e'],
-    perl: ['-e']
+    // Joined and clustered spellings count too: --eval=1, -pe, -cprint(1), --import=data:…
+    node: /^(-[ep]|--(eval|print)\b)|(^|=)data:/,
+    python: /^-[bBdEiIOPqsSuvx]*c/,
+    python3: /^-[bBdEiIOPqsSuvx]*c/,
+    ruby: /^-[a-zA-Z0-9]*e/,
+    perl: /^-[a-zA-Z0-9]*[eE]/
 };
 
 const { configPath, dataFile, userPluginsDir } = require('./DataPaths');
@@ -120,7 +121,8 @@ class ToolBox {
     disablePlugin(name) {
         const plugin = this.plugins.get(name);
         if (plugin && plugin._api && plugin.onDisable) {
-            plugin.onDisable(plugin._api).catch(e => logger.warn('toolbox_plugin_on_disable_failed', { plugin: name, reason: e.message }));
+            // Async wrapper: a hook that throws at once must not stop the plugin being disabled.
+            (async () => plugin.onDisable(plugin._api))().catch(e => logger.warn('toolbox_plugin_on_disable_failed', { plugin: name, reason: e.message }));
         }
         this.disabledPlugins.add(name); this.plugins.delete(name); this.saveDisabledConfig(); logger.info('toolbox_plugin_disabled', { plugin: name });
     }
@@ -757,7 +759,7 @@ class ToolBox {
             specCount = specs.length;
             describedBy = specs
                 .filter(spec => specDrift.extractReferences(spec.text)
-                    .some(reference => impact.targetFile.endsWith(reference) || reference.endsWith(path.basename(impact.targetFile))))
+                    .some(reference => specDrift.citesFile(reference, impact.targetFile)))
                 .map(spec => spec.id);
         } catch (_) { /* OpenSpec unavailable — structure alone still answers */ }
 
@@ -1109,7 +1111,7 @@ class ToolBox {
 
         const evalFlags = INLINE_EVAL_FLAGS[bin];
         if (evalFlags) {
-            const inlineEval = argv.slice(1).find((arg) => evalFlags.includes(arg));
+            const inlineEval = argv.slice(1).find((arg) => evalFlags.test(arg));
             if (inlineEval) {
                 throw new Error(
                     `Command blocked by policy: "${bin} ${inlineEval}" executes inline source. ` +
@@ -1200,26 +1202,23 @@ class ToolBox {
 
     sanitizeParameters(parameters = {}) {
         const clone = { ...parameters };
-        if (typeof clone.content === 'string') {
-            clone.content = `[${clone.content.length} chars]`;
-        }
-        if (typeof clone.newContent === 'string') {
-            clone.newContent = `[${clone.newContent.length} chars]`;
-        }
-        if (typeof clone.oldContent === 'string') {
-            clone.oldContent = `[${clone.oldContent.length} chars]`;
+        for (const key of ['content', 'newContent', 'oldContent', 'oldText', 'newText']) {
+            if (typeof clone[key] === 'string') clone[key] = `[${clone[key].length} chars]`;
         }
         return clone;
     }
 
+    /** What the audit log keeps of a result: never the source text a search or a command returned. */
     summarizeResult(result) {
+        if (typeof result === 'string') return `[${result.length} chars]`;
+        if (Array.isArray(result)) return `[${result.length} results]`;
         if (!result || typeof result !== 'object') {
             return result;
         }
-        if (typeof result.content === 'string') {
-            return { ...result, content: `[${result.content.length} chars]` };
-        }
-        return result;
+        return Object.fromEntries(Object.entries(result).map(([key, value]) => [
+            key,
+            typeof value === 'string' && value.length <= 200 && !['content', 'stdout', 'stderr'].includes(key) ? value : this.summarizeResult(value)
+        ]));
     }
 }
 

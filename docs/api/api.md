@@ -1302,9 +1302,11 @@ when a code is missing here.
 | --- | --- |
 | `action_required` | 400 |
 | `ask_failed` | 500 |
+| `audit_clear_failed` | 500 |
 | `audit_local_only` | 403 |
 | `change_id_required` | 400 |
 | `check_failed` | 500 |
+| `config_unreadable` | 500 |
 | `cross_site_blocked` | 403 |
 | `diagnostics_run_failed` | 500 |
 | `editor_launch_failed` | 500 |

@@ -28,7 +28,6 @@ const API_PATHS = {
     health: '/api/health',
     readiness: '/api/readiness',
     plugins: '/api/plugins',
-    sessions: '/api/sessions',
     stardustBoard: '/api/stardust/board',
     stardustDrift: '/api/stardust/drift',
     stardustCompose: '/api/stardust/compose',
@@ -250,9 +249,6 @@ function createYodaManClient(runtimeUrl, options = {}) {
         },
         plugins() {
             return request(API_PATHS.plugins);
-        },
-        sessions() {
-            return request(API_PATHS.sessions);
         },
 
         // ── Stardust ────────────────────────────────────────────────────

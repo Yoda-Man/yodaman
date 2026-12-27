@@ -150,6 +150,7 @@ async function main() {
         });
         if (!await waitForRuntime(BOOT_TIMEOUT_MS)) {
             child.kill('SIGKILL');
+            fs.rmSync(dataDir, { recursive: true, force: true });
             throw new Error('Runtime did not become healthy in time.');
         }
     }

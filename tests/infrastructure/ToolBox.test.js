@@ -294,3 +294,42 @@ describe('ToolBox data and schema', () => {
         expect(parameters.top.note).toBe(`max 50, default ${pipelineDefault}`);
     });
 });
+
+describe('inline source is refused however it is spelled', () => {
+    test.each(['node -e 1', 'node --eval=1', 'node -pe 1', 'node --print=1', 'node --import=data:text/javascript,1', 'node --import data:text/javascript,1',
+        'python3 -c 1', 'python3 -cprint(1)', 'python3 -Bc 1'])('%s', (command) => {
+        expect(() => toolBox.assertCommandAllowed(command)).toThrow('executes inline source');
+    });
+
+    test.each(['node build.js', 'node --check a.js', 'node --test', 'python3 -m pytest', 'python3 -V'])('%s still runs', (command) => {
+        expect(() => toolBox.assertCommandAllowed(command)).not.toThrow();
+    });
+});
+
+describe('the audit log never keeps source text', () => {
+    test('patches and results are stored as lengths', () => {
+        expect(toolBox.sanitizeParameters({ filePath: 'a.js', oldText: 'secret', newText: 'secret2' }))
+            .toEqual({ filePath: 'a.js', oldText: '[6 chars]', newText: '[7 chars]' });
+        const kept = JSON.stringify([
+            toolBox.summarizeResult([{ content: 'secret' }]),
+            toolBox.summarizeResult('secret'),
+            toolBox.summarizeResult({ stdout: 'secret', exitCode: 0, results: [{ content: 'secret' }], nested: { content: 'secret' } })
+        ]);
+        expect(kept).not.toContain('secret');
+        expect(toolBox.summarizeResult({ message: 'Successfully wrote to a.js', exitCode: 0 })).toEqual({ message: 'Successfully wrote to a.js', exitCode: 0 });
+    });
+});
+
+test('a plugin whose onDisable throws at once is still disabled', () => {
+    toolBox.plugins.set('throws-on-disable', { name: 'throws-on-disable', onDisable() { throw new Error('boom'); } });
+    try {
+        expect(() => toolBox.disablePlugin('throws-on-disable')).not.toThrow();
+        expect(toolBox.plugins.has('throws-on-disable')).toBe(false);
+    } finally {
+        toolBox.plugins.delete('throws-on-disable');
+    }
+});
+
+test('the graphify plugin keeps to the same folders as every other tool', async () => {
+    await expect(require('../../plugins/graphify').execute({ action: 'build', path: '/etc' })).rejects.toThrow(/not allowed|outside|denied/i);
+});

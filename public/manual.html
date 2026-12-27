@@ -227,7 +227,7 @@ npm run package</code></pre>
             <li><strong>Propose</strong>: Enter a change name (for example <code>add-auth-middleware</code>) in the Commands tab and click <strong>Propose</strong>. Stardust creates <code>openspec/changes/&lt;name&gt;/</code> with template <code>proposal.md</code>, <code>design.md</code> and <code>tasks.md</code>. It does not read your code or write specs: fill in the templates, and describe the requirements the change adds, modifies or removes as spec deltas under <code>openspec/changes/&lt;name&gt;/specs/</code>.</li>
             <li><strong>Implement</strong>: Make the change yourself or with Yoda-Agent, ticking off <code>tasks.md</code> as you go.</li>
             <li><strong>Validate</strong>: Runs <code>openspec validate &lt;name&gt;</code> to check the change and its spec deltas.</li>
-            <li><strong>Archive</strong>: Runs <code>openspec archive &lt;name&gt;</code>. The change moves to the archive and its spec deltas are merged into <code>openspec/specs/</code>. This is how specs are created and updated.</li>
+            <li><strong>Archive</strong>: Asks you to confirm, then runs <code>openspec archive &lt;name&gt;</code>. The change moves to the archive and its spec deltas are merged into <code>openspec/specs/</code>. This is how specs are created and updated.</li>
         </ol>
         <p>There is no separate Apply step: archiving a change is what applies its spec deltas.</p>
         <h3>Draft specs for an existing project</h3>

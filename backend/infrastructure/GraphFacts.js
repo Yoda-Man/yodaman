@@ -68,7 +68,10 @@ function load(projectPath) {
 
     const nodes = graph.nodes || [];
     const links = graph.links || graph.edges || [];
-    if (nodes.length === 0) return null;
+    if (nodes.length === 0) {
+        logger.warn('graph_facts_unavailable', { path: projectPath, reason: 'the graph is empty' });
+        return null;
+    }
 
     const fileById = new Map(nodes.map(node => [node.id, nodeSourceFile(node)]));
     const files = new Set([...fileById.values()].filter(Boolean));

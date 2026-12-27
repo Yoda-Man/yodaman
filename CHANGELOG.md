@@ -14,8 +14,13 @@ A review of the agent, the interface, the tests and the docs against YodaMan's o
 - **A plugin with the `network` permission now asks before it runs.** Approval listed the dangerous permissions and `network` was missing. It now lists the safe ones, so anything else pauses.
 - **A plugin cannot take the name of a built-in tool.** One called `writeFile` would have replaced the real one, with its own permissions deciding whether writes pause.
 - **The model can call only the tools it is offered**, not every internal function of the tool layer.
+- **Inline code is refused in every spelling.** `node --eval=1`, `node -pe` and `python -cprint(1)` got past the check that blocks `node -e`.
+- **The audit log keeps no file contents.** Entries for patches held the old and the new text.
+- **Stardust never downloads a stranger's package.** Without the OpenSpec CLI, `npx openspec` could fetch an unrelated npm package of that name.
+- **The Graphify plugin stays inside your workspaces**, like every other tool.
 
 ### Fixed
+- **The desktop app opens by itself again.** The startup page could not read the runtime's health, so it stayed on "Checking dependencies…" until you pressed Continue.
 - **Plugins you add survive upgrades.** They were saved inside the app. They now live in `plugins/` in your data folder, for uploads and `yodaman create-plugin` alike.
 - **Stardust Archive works.** For a change with spec deltas the OpenSpec CLI asked a question nobody could answer, and the archive timed out after a minute.
 - **Workspaces never mix.** Switching workspace could show the previous one's chat, board or graph, and the chat was then saved under the new one.
@@ -42,11 +47,22 @@ A review of the agent, the interface, the tests and the docs against YodaMan's o
 - **A first start no longer re-indexes everything.** YodaMan adopted every project Context Expert already knew and indexed each one again, keeping the computer busy for minutes. It now only builds a missing graph.
 - **Release gates do not re-index your workspaces.** A gate runtime watched them and updated your real Context Expert index.
 - **Tool calls written over several lines, or followed by a sentence, now run.**
+- **A damaged `config.json` is left alone.** Adding or removing a workspace while it could not be read replaced it and lost your list.
+- **Git history is right for a workspace inside a larger repository.** Paths came from the repository's top folder, so change counts, hotspots and Lightsaber scores matched no file.
+- **Cancel works at every step**, a finished task stays finished, and edits made before a task failed or was cancelled still refresh search.
+- **The diff you approve shows only what changes.** One inserted line made every line after it look changed.
+- **A failed clear of the audit log says so** instead of reporting success.
+- **Lightsaber says when `grep` or `find` is missing** instead of reporting zero.
+- **Holocron VR's time travel and Git heatmap work again**, hidden nodes stay hidden when you move, and voice stays off once you refuse the microphone.
+- **The phone app keeps the workspace you picked** when the list changes order.
 
 ### Added
+- **Stardust asks before it archives a change.**
 - **Disable and Enable buttons on the Plugins page.** `GET /api/plugins/disabled` lists what is off.
 
 ### Changed
+- **Leaner.** `autoprefixer`, `postcss` and `nodemon` are gone (`npm run server:watch` uses Node's own `--watch`), with every file and function nothing used. A test fails when an unused package comes back.
+- **Holocron VR and Lightsaber are at 0.6.8 too.** The Holocron VR download is half the size.
 - **The interface is tested by using it.** Tests in `tests/ui/` click through the real components, and `src/` has its own coverage floor.
 - **YodaMan sets the context window itself**: `OLLAMA_CONTEXT_LENGTH`, or 8192 tokens, on every call. Ollama's own default can be 4,096.
 - **A new release gate, `npm run test:agent`,** asks the real local model questions with known answers. Every earlier gate passed while the agent retrieved the wrong files.

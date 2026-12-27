@@ -566,3 +566,71 @@ describe('tasks reloaded after a restart', () => {
         expect(asked).toHaveLength(1);
     });
 });
+
+describe('a task record is right however the task ends', () => {
+    const build = require('../../backend/infrastructure/GraphifyService');
+    const call = (name, parameters) => ({ output: `TOOL_CALL ${JSON.stringify({ name, parameters })}` });
+    let refresh;
+    beforeEach(() => {
+        agentEngine.tasks.clear(); agentEngine.cancelledTasks.clear(); agentEngine.pendingApprovals.clear();
+        localModel.ask.mockReset(); toolBox.callTool.mockReset();
+        refresh = jest.spyOn(agentEngine, 'refreshTouchedWorkspaces').mockImplementation(() => {});
+    });
+    afterEach(() => refresh.mockRestore());
+
+    test('a model that throws leaves the task as an error, not running for ever', async () => {
+        expect(build).toBeTruthy();
+        localModel.ask.mockRejectedValue(new Error('ollama gone'));
+        await expect(agentEngine.executeTask('explain', 'e1', null, {})).rejects.toThrow('ollama gone');
+        expect(agentEngine.tasks.get('e1')).toMatchObject({ status: 'error', error: 'ollama gone' });
+    });
+
+    test('a write approved before a cancel still refreshes the workspace', async () => {
+        toolBox.callTool.mockImplementation(async () => { agentEngine.cancelTask('c1'); return { message: 'ok' }; });
+        localModel.ask.mockResolvedValue(call('writeFile', { filePath: 'a.js', content: 'x' }));
+        const run = agentEngine.executeTask('write it', 'c1', (e) => { if (e.type === 'awaiting_approval') setTimeout(() => agentEngine.signalApproval('c1', true)); }, { projectId: PROJECT });
+        expect(await run).toBeNull();
+        expect([...refresh.mock.calls.at(-1)[0]]).toEqual([PROJECT]);
+        expect(agentEngine.tasks.get('c1').status).toBe('cancelled');
+    });
+
+    test('a failed read is not made again inside a batch', async () => {
+        const bad = `TOOL_CALL {"name":"readFile","parameters":{"filePath":"/x/gone.js"}}`;
+        const batch = { output: `${bad}\nTOOL_CALL {"name":"readFile","parameters":{"filePath":"/x/ok.js"}}` };
+        toolBox.callTool.mockImplementation(async (_n, { filePath }) => { if (filePath.includes('gone')) throw new Error('File not found'); return { content: 'x' }; });
+        localModel.ask.mockResolvedValueOnce(batch).mockResolvedValueOnce(batch).mockResolvedValueOnce({ output: 'The file is gone, so nothing to explain.' });
+        await agentEngine.executeTask('explain', 'b1', null, {});
+        expect(toolBox.callTool.mock.calls.filter(([, p]) => p.filePath.includes('gone'))).toHaveLength(1);
+    });
+
+    test('a step that failed does not make a running task look finished', async () => {
+        let during;
+        toolBox.callTool.mockRejectedValue(new Error('nope'));
+        localModel.ask.mockResolvedValueOnce(call('readFile', { filePath: '/x/a.js' }))
+            .mockImplementationOnce(async () => { during = agentEngine.tasks.get('s1').status; return { output: 'It could not be read, sorry.' }; });
+        await agentEngine.executeTask('explain', 's1', null, {});
+        expect(during).toBe('running');
+    });
+
+    test('cancelling a finished task leaves its record alone', () => {
+        agentEngine.recordTask('f1', { status: 'completed' });
+        agentEngine.cancelTask('f1');
+        expect(agentEngine.tasks.get('f1').status).toBe('completed');
+    });
+
+    test('over 50 tasks, the oldest finished one goes and a waiting one stays', () => {
+        agentEngine.recordTask('waiting', { status: 'awaiting_approval' });
+        for (let i = 0; i < 60; i++) agentEngine.recordTask(`done-${i}`, { status: 'completed' });
+        expect(agentEngine.tasks.size).toBe(50);
+        expect(agentEngine.tasks.has('waiting')).toBe(true);
+    });
+});
+
+test.each([
+    ['one closing brace short', 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"a"}'],
+    ['in a json fence', '<tool_call>```json\n{"name":"readFile","parameters":{"filePath":"a"}}\n```</tool_call>'],
+    ['a fence after TOOL_CALL', 'TOOL_CALL ```json\n{"name":"readFile","parameters":{"filePath":"a"}}\n```']
+])('a tool call %s is repaired', (_name, text) => {
+    expect(agentEngine.constructor.extractToolCalls?.(text) ?? agentEngine.extractToolCalls(text))
+        .toMatchObject({ malformed: [], calls: [{ call: { name: 'readFile', parameters: { filePath: 'a' } } }] });
+});

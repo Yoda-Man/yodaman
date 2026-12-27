@@ -1,5 +1,24 @@
 ## MODIFIED Requirements
 
+### Requirement: Plugin smoke gate
+`npm run test:plugins` (`scripts/plugin-smoke.js`) SHALL post each chat-invokable plugin's phrase to `POST /api/agent/task` and MUST fail if the stream contains `response_truncated` or no `"type":"tool_start"` event. It SHALL skip with exit 0 when Ollama is unreachable at its configured address.
+
+#### Scenario: Own runtime
+- **WHEN** nothing answers on `YODAMAN_SMOKE_URL` (default `http://127.0.0.1:<YODAMAN_SMOKE_PORT or 3098>`)
+- **THEN** it starts `server.js` on that port, waits up to 45 seconds for `/api/health`, and stops it afterwards
+
+#### Scenario: Workspace under test
+- **WHEN** `YODAMAN_SMOKE_PROJECT` (default: the folder that holds the YodaMan repository) is not a registered workspace
+- **THEN** the gate fails with `<path> is not a registered YodaMan workspace. Register it, or set YODAMAN_SMOKE_PROJECT to one that is.`
+
+#### Scenario: Non-chat plugin skipped
+- **WHEN** a plugin has no `Chat usage:` and a capability label, like holocron-vr
+- **THEN** it is reported as skipped, not failed
+
+#### Scenario: Timeout retried once
+- **WHEN** a task times out after `YODAMAN_SMOKE_TASK_TIMEOUT` ms (default 300000)
+- **THEN** it is retried once, and if the runtime has gone away the run aborts
+
 ### Requirement: Plugin discovery
 At startup, and on every reload, the ToolBox SHALL `require()` each `.js` file directly inside the install's `plugins/`, then each one directly inside `plugins/` in the data folder (not subfolders), skipping files ending in `.test.js`, loading each afresh so an edited copy takes effect. A plugin MUST NOT take the name of one already loaded from another file. A file that fails to load MUST be logged as `toolbox_plugin_load_failed` and skipped without stopping the others.
 
@@ -118,7 +137,7 @@ The Plugins page SHALL list the loaded plugins as cards with their permissions a
 - **THEN** the page asks `Are you sure you want to remove the '<name>' plugin?` before calling `DELETE /api/plugins/:name`
 
 ### Requirement: Enable and disable
-`POST /api/plugins/:name/disable` SHALL add the name to the disabled list, call the plugin's `onDisable` when it has one, unload it and save `plugins.json` in the data folder as `{ "disabled": [...] }`. `POST /api/plugins/:name/enable` SHALL remove it from that list, save, and reload plugins. The defaults MUST NOT be disabled. `GET /api/plugins/disabled` SHALL return the disabled names as a JSON array.
+`POST /api/plugins/:name/disable` SHALL add the name to the disabled list, call `onDisable` when it is a lifecycle plugin that has one, unload it and save `plugins.json` in the data folder as `{ "disabled": [...] }`. `POST /api/plugins/:name/enable` SHALL remove it from that list, save, and reload plugins. The defaults MUST NOT be disabled. `GET /api/plugins/disabled` SHALL return the disabled names as a JSON array.
 
 #### Scenario: Disable
 - **WHEN** a client disables `holocron-vr`
@@ -132,6 +151,10 @@ The Plugins page SHALL list the loaded plugins as cards with their permissions a
 - **WHEN** a client enables a disabled plugin
 - **THEN** the answer is `{ message: "Plugin <name> enabled", name, enabled: true }`
 - **AND** a name that is neither loaded nor disabled gets 404 `Plugin not found` with code `plugin_not_found`
+
+#### Scenario: Failing onDisable hook
+- **WHEN** a plugin's `onDisable` throws
+- **THEN** the failure is logged, and the plugin is still unloaded and disabled
 
 #### Scenario: Disabled list survives restart
 - **WHEN** the runtime starts and `plugins.json` holds `disabled`

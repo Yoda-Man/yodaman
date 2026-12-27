@@ -1,10 +1,10 @@
 ## MODIFIED Requirements
 
 ### Requirement: Middleware order
-The app SHALL apply, in order: CORS for loopback origins only, the request id, the request logger, the JSON body parser, security headers, static files from `dist/` when that folder exists, the API router at `/api`, the error handler, and the single-page fallback `GET /*splat`. The API router SHALL treat a request with no JSON body as an empty body `{}`, and MUST end with a JSON 404 so no `/api` path reaches the fallback.
+The app SHALL apply, in order: security headers, CORS for loopback origins only, the request id, the request logger, the JSON body parser, static files from `dist/` when that folder exists, the API router at `/api`, the error handler, and the single-page fallback `GET /*splat`. The API router SHALL treat a request with no JSON body as an empty body `{}`, and MUST end with a JSON 404 so no `/api` path reaches the fallback.
 
 #### Scenario: Security headers
-- **WHEN** any response is sent
+- **WHEN** any response is sent, including an error from the JSON body parser
 - **THEN** it carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`
 - **AND** `Content-Security-Policy: default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' http://localhost:* http://127.0.0.1:*`
 

@@ -221,13 +221,18 @@ router.use(pairingTokenGate);
 
 router.use('/upload', fileUploadService.router);
 
+/** Set while config.json exists but cannot be read: writing then would wipe it. */
+let configError = null;
+
 function loadConfig() {
+    configError = null;
     config = { watchedDirectories: [], removedDirectories: [] };
     const configPath = getConfigPath();
     if (fs.existsSync(configPath)) {
         try {
             config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
         } catch (err) {
+            configError = err;
             logger.error('config_load_failed', err, { path: configPath });
             config = { watchedDirectories: [], removedDirectories: [] };
         }
@@ -243,6 +248,13 @@ function loadConfig() {
 }
 
 loadConfig();
+
+/** Answers the request and returns true when config.json must not be written. */
+function refusedUnreadableConfig(res) {
+    if (!configError) return false;
+    jsonError(res, 500, `config.json could not be read, so nothing was changed: ${configError.message}`, 'config_unreadable');
+    return true;
+}
 
 function saveConfig() {
     dataPaths.prepareDataDir();
@@ -388,6 +400,7 @@ router.post('/projects', (req, res) => {
     }
 
     loadConfig();
+    if (refusedUnreadableConfig(res)) return;
     if (!config.watchedDirectories.includes(resolvedPath)) {
         config.watchedDirectories.push(resolvedPath);
         config.removedDirectories = config.removedDirectories.filter(p => p !== resolvedPath);
@@ -409,6 +422,7 @@ router.delete('/projects', async (req, res) => {
     }
     
     loadConfig();
+    if (refusedUnreadableConfig(res)) return;
     const wasWatched = config.watchedDirectories.includes(resolvedPath);
     config.watchedDirectories = config.watchedDirectories.filter(p => p !== resolvedPath);
     if (!config.removedDirectories.includes(resolvedPath)) {
@@ -435,6 +449,7 @@ router.put('/projects', (req, res) => {
     }
 
     loadConfig();
+    if (refusedUnreadableConfig(res)) return;
     if (!config.watchedDirectories.includes(resolvedPath)) {
         return jsonError(res, 404, 'Project path is not being watched', 'project_not_found');
     }
@@ -1160,7 +1175,12 @@ router.delete('/agent/tasks', (req, res) => {
 
 // The audit trail records what a paired device did, so it is cleared from this computer only, like the logs.
 router.delete('/audit', auditLocalOnly, (req, res) => {
-    auditLog.clear();
+    try {
+        auditLog.clear();
+    } catch (err) {
+        logger.error('auditlog_clear_failed', err, { requestId: req.id });
+        return jsonError(res, 500, `The audit log could not be cleared: ${err.message}`, 'audit_clear_failed');
+    }
     res.json({ message: 'Audit logs cleared' });
 });
 

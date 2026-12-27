@@ -34,7 +34,7 @@ describe('AgentChatTab component contract', () => {
         expect(text).toContain('gitIntegration: false');
         expect(gitContext).toBeGreaterThan(-1);
         expect(gitIntegration).toBeGreaterThan(gitContext);
-        expect(text).toContain('<GitPanel project={selectedProject} />');
+        expect(text).toContain('<GitPanel key={selectedProject?.path} project={selectedProject} />');
     });
 
     test('shows workspace-aware Holocron VR control only for the loaded plugin', () => {

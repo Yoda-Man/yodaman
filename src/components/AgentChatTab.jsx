@@ -8,6 +8,9 @@ import { VoiceAgentBridge, readVoiceAgentSettings, speakAgentResponse, writeVoic
 import FileUploader from '../../frontend/FileUploader.jsx'
 import GitPanel from './GitPanel'
 import SearchWindow from './SearchWindow'
+import { lineDiff } from '../lineDiff'
+
+const STILL_WORKING = '⏳ Still working — this is a slow connection or a complex task.'
 
 const INITIAL_SECTIONS = {
   current: true,
@@ -234,21 +237,7 @@ function ContextSection({ id, title, open, onToggle, children }) {
  * approves or rejects, so this has to render even when the diff is large.
  */
 function DiffPanel({ filePath, oldContent, newContent }) {
-  const rows = useMemo(() => {
-    const oldLines = String(oldContent ?? '').split('\n')
-    const newLines = String(newContent ?? '').split('\n')
-    const oldSet = new Set(oldLines)
-    const newSet = new Set(newLines)
-    const output = []
-
-    for (const line of oldLines) {
-      if (line.trim() && !newSet.has(line)) output.push({ kind: 'del', line })
-    }
-    for (const line of newLines) {
-      if (line.trim() && !oldSet.has(line)) output.push({ kind: 'add', line })
-    }
-    return output
-  }, [oldContent, newContent])
+  const rows = useMemo(() => lineDiff(oldContent, newContent), [oldContent, newContent])
 
   const added = rows.filter(r => r.kind === 'add').length
   const removed = rows.filter(r => r.kind === 'del').length
@@ -340,9 +329,6 @@ const RISK_STYLES = {
  * approval gate from "does this diff look right" into "do I accept this reach".
  */
 function ImpactPanel({ impact, specImpact, filePath, onExpandCompose }) {
-  const [showDepth, setShowDepth] = useState(false)
-  const [depth, setDepth] = useState(null) // null = default 2-hop
-
   if (!impact) return null
 
   if (!impact.available) {
@@ -409,32 +395,6 @@ function ImpactPanel({ impact, specImpact, filePath, onExpandCompose }) {
           Nothing tests this path. Consider asking for a test alongside the change.
         </div>
       ) : null}
-
-      {/* Depth control */}
-      <button
-        onClick={() => setShowDepth(!showDepth)}
-        className="text-[10px] font-bold uppercase tracking-widest text-slate-500 hover:text-slate-300 transition-colors"
-      >
-        {showDepth ? 'Hide' : 'Adjust'} impact depth →
-      </button>
-      {showDepth && (
-        <div className="flex items-center gap-2">
-          <span className="text-[10px] text-slate-500">Hops:</span>
-          {[1, 2, 3, 4].map(d => (
-            <button
-              key={d}
-              onClick={() => setDepth(d)}
-              className={`rounded px-2 py-0.5 text-[10px] font-mono transition-colors ${
-                (depth || 2) === d
-                  ? 'bg-indigo-500/20 border border-indigo-500/30 text-indigo-300'
-                  : 'border border-white/5 text-slate-500 hover:text-slate-300'
-              }`}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Cross-reference expander */}
       {filePath && (
@@ -739,21 +699,29 @@ export default function AgentChatTab({ selectedProject }) {
     }
   }
 
+  // The workspace on screen now: an answer that arrives after a switch belongs to the last one.
+  const shownPath = useRef(selectedProject?.path)
+  useEffect(() => { shownPath.current = selectedProject?.path }, [selectedProject?.path])
+
   async function loadGitContext() {
-    if (!selectedProject?.path) return
+    const path = selectedProject?.path
+    if (!path) return
     try {
-      setGitState(await api.getGitContext(selectedProject.path))
+      const context = await api.getGitContext(path)
+      if (shownPath.current === path) setGitState(context)
     } catch (err) {
-      setGitState({ branch: 'Unavailable', ahead: 0, behind: 0, recentCommits: [], error: err.message })
+      if (shownPath.current === path) setGitState({ branch: 'Unavailable', ahead: 0, behind: 0, recentCommits: [], error: err.message })
     }
   }
 
   async function loadReadiness() {
-    if (!selectedProject?.path) return
+    const path = selectedProject?.path
+    if (!path) return
     try {
-      setReadiness(await api.getReadiness(selectedProject.path))
+      const state = await api.getReadiness(path)
+      if (shownPath.current === path) setReadiness(state)
     } catch {
-      setReadiness(null)
+      if (shownPath.current === path) setReadiness(null)
     }
   }
 
@@ -969,7 +937,7 @@ export default function AgentChatTab({ selectedProject }) {
       patchMessage(assistantId, message => (
         message.content || message.steps?.length
           ? {}
-          : { content: '⏳ Still working — this is a slow connection or a complex task.' }
+          : { content: STILL_WORKING }
       ))
     }, 10000)
 
@@ -977,6 +945,7 @@ export default function AgentChatTab({ selectedProject }) {
       if (slowTimer) {
         window.clearTimeout(slowTimer)
         slowTimer = null
+        patchMessage(assistantId, message => (message.content === STILL_WORKING ? { content: '' } : {}))
       }
     }
 
@@ -1059,6 +1028,7 @@ export default function AgentChatTab({ selectedProject }) {
 
       // The stream can end without a final_answer (cancelled task, dropped
       // connection). Never leave a bubble stuck in the streaming state.
+      clearSlowTimer()
       patchMessage(assistantId, message => (
         message.streaming
           ? { streaming: false, content: message.content || '⚠️ The agent stream ended without an answer.' }
@@ -1173,7 +1143,7 @@ export default function AgentChatTab({ selectedProject }) {
         </header>
 
         <div className={`${workspaceView === 'search' ? 'flex' : 'hidden'} min-h-0 flex-1`}>
-          <SearchWindow selectedProject={selectedProject} searchRequest={searchRequest} onSearchingChange={setIsSearchPending} />
+          <SearchWindow key={selectedProject?.path} selectedProject={selectedProject} searchRequest={searchRequest} onSearchingChange={setIsSearchPending} />
         </div>
         <div className={`${workspaceView === 'chat' ? 'block' : 'hidden'} custom-scrollbar min-h-0 flex-1 space-y-7 overflow-y-auto px-6 py-6`}>
           {messages.length === 0 ? (
@@ -1353,7 +1323,7 @@ export default function AgentChatTab({ selectedProject }) {
         </ContextSection>
 
         <ContextSection id="gitIntegration" title="Git Integration" open={sections.gitIntegration} onToggle={toggleSection}>
-          <GitPanel project={selectedProject} />
+          <GitPanel key={selectedProject?.path} project={selectedProject} />
         </ContextSection>
 
         <ContextSection id="files" title="Attached Files" open={sections.files} onToggle={toggleSection}>

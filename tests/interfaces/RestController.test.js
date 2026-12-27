@@ -135,6 +135,21 @@ describe('RestController Integration', () => {
         return res;
     }
 
+    test('an unreadable config.json is refused, not replaced by an empty one', async () => {
+        const good = fs.readFileSync(configPath(), 'utf8');
+        try {
+            fs.writeFileSync(configPath(), '{ "settings": { "x": 1 }, broken');
+            for (const [method, body] of [['post', { path: testConfigDir }], ['delete', { path: testConfigDir }], ['put', { path: testConfigDir, nextPath: testConfigDir }]]) {
+                const res = await invoke(method, '/projects', { body });
+                expect([res.statusCode, (res.body || res.payload)?.code]).toEqual([500, 'config_unreadable']);
+            }
+            expect(fs.readFileSync(configPath(), 'utf8')).toBe('{ "settings": { "x": 1 }, broken');
+        } finally {
+            fs.writeFileSync(configPath(), good);
+            router.loadConfig();
+        }
+    });
+
     test('DELETE /agent/tasks should clear task history', async () => {
         agentEngine.recordTask('test-task-id', { task: 'test task', status: 'completed' });
         expect(agentEngine.getTasks().length).toBeGreaterThan(0);

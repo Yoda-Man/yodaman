@@ -19,7 +19,7 @@
 #### Scenario: Dashboard offers the fix only when it can apply it
 - **WHEN** `/api/health` reports a small `contextWindow`
 - **THEN** the Dashboard shows **Set 32,768 & restart Ollama** only when `contextWindow.managed` is true
-- **AND** otherwise it says to set `OLLAMA_CONTEXT_LENGTH=32768` where Ollama runs, then restart it
+- **AND** otherwise it says `Start YodaMan with OLLAMA_CONTEXT_LENGTH=32768 to raise it.`
 
 #### Scenario: Apply and roll back
 - **WHEN** a valid value is applied

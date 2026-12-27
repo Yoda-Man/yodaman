@@ -64,6 +64,29 @@ describe('Stardust', () => {
         await waitFor(() => expect(calls.to('PUT /api/stardust/validation/add-x')[0].body).toEqual({ status: 'ok', projectRoot: '/w/alpha' }));
     });
 
+    test('Archive asks first, and a No runs nothing', async () => {
+        const calls = serve({ ...routes, 'GET /api/stardust/board': board('add-x') });
+        window.confirm = jest.fn(() => false);
+        mount('components/Stardust', { selectedProject: A });
+        fireEvent.click(screen.getByText('Commands'));
+        fireEvent.change(screen.getByPlaceholderText('e.g. add-auth-middleware'), { target: { value: 'add-x' } });
+        fireEvent.click(screen.getByText('Archive').closest('button'));
+        expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('Archive "add-x"?'));
+        expect(calls.to('POST /api/stardust/run')).toEqual([]);
+        window.confirm = jest.fn(() => true);
+        fireEvent.click(screen.getByText('Archive').closest('button'));
+        await waitFor(() => expect(calls.to('POST /api/stardust/run')[0].body).toMatchObject({ action: 'archive', changeId: 'add-x' }));
+    });
+
+    test('the tab stays on a workspace switch, but the typed change name does not', async () => {
+        serve({ ...routes, 'GET /api/stardust/board': board('add-x') });
+        const view = mount('components/Stardust', { selectedProject: A });
+        fireEvent.click(screen.getByText('Commands'));
+        fireEvent.change(screen.getByPlaceholderText('e.g. add-auth-middleware'), { target: { value: 'add-x' } });
+        view.update({ selectedProject: B });
+        await waitFor(() => expect(screen.getByPlaceholderText('e.g. add-auth-middleware').value).toBe(''));
+    });
+
     test("a workspace whose board fails to load does not show the last one's changes", async () => {
         serve({ ...routes, 'GET /api/stardust/board': ({ query }) => (query.projectRoot === A.path ? board('alpha-change') : fail(500, 'x')) });
         const view = mount('components/Stardust', { selectedProject: A });
@@ -113,4 +136,19 @@ describe('Graph studio', () => {
         fireEvent.keyDown(input, { key: 'Enter' });
         await waitFor(() => expect(document.body.textContent).toContain('asked: coupling'));
     });
+});
+
+test("the last workspace's late Git answer is not shown for this one", async () => {
+    let late;
+    serve({ 'GET /api/git/context': ({ query }) => (query.path === A.path ? new Promise((resolve) => { late = resolve; }) : { branch: 'beta-branch' }) });
+    const React = require('react');
+    const GitPanel = require('../../src/components/GitPanel').default;
+    const { render } = require('../helpers/ui');
+    const panel = (project) => React.createElement(GitPanel, { key: project.path, project });
+    const view = render(panel(A));
+    await waitFor(() => expect(late).toBeTruthy());
+    view.rerender(panel(B));
+    await screen.findByText('beta-branch');
+    await act(async () => late({ branch: 'alpha-branch' }));
+    expect(screen.queryByText('alpha-branch')).toBeNull();
 });

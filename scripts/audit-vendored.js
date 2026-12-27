@@ -53,14 +53,20 @@ function main() {
         // npm audit exits non-zero whenever it finds anything at all, so a
         // non-zero exit is expected and the payload is still on stdout.
         try {
-            report = JSON.parse(err.stdout || '{}');
+            report = JSON.parse(err.stdout);
         } catch (_parseErr) {
             console.error('Could not parse npm audit output.');
             process.exit(1);
         }
     }
 
-    const vulns = report.vulnerabilities || {};
+    // No answer is not a clean answer: offline, npm prints an error object with no findings in it.
+    if (!report.vulnerabilities) {
+        console.error(`npm audit gave no result${report.message ? `: ${report.message}` : '.'}`);
+        process.exit(1);
+    }
+
+    const vulns = report.vulnerabilities;
     const offending = names
         .filter((name) => vulns[name] && RANK[vulns[name].severity] >= THRESHOLD)
         .map((name) => ({ name, severity: vulns[name].severity, range: vulns[name].range }));

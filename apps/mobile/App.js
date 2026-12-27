@@ -136,7 +136,7 @@ export default function App() {
       const list = Array.isArray(projectList) ? projectList : [];
       setProjects(list);
       if (!selectedProjectId && list.length) {
-        setSelectedProjectId(list[0].id || list[0].path || '');
+        setSelectedProjectId(list[0].path || '');
       }
       const readinessResult = await client.readiness();
       setReadiness(readinessResult);
@@ -151,7 +151,8 @@ export default function App() {
   }
 
   function parsePairingLink() {
-    run('Pairing link failed', async () => {
+    // Reads the link only; Connect is what finds out whether the runtime answers.
+    try {
       const value = runtimeUrl.trim();
       if (!value.startsWith('yodaman://pair')) {
         throw new Error('Paste a yodaman://pair link into the Runtime URL field first.');
@@ -164,7 +165,9 @@ export default function App() {
       }
       setRuntimeUrl(nextUrl);
       setPairingToken(nextToken);
-    });
+    } catch (error) {
+      Alert.alert('Pairing link failed', error.message);
+    }
   }
 
   function askYodaMan() {
@@ -554,7 +557,8 @@ function ConnectTab(props) {
           <EmptyState text="No projects loaded. Connect first." />
         ) : (
           projects.map((project) => {
-            const id = project.id || project.path || '';
+            // The path: every route is scoped by it, not by Context Expert's own id.
+            const id = project.path || '';
             const active = selectedProjectId === id;
             return (
               <Pressable
@@ -812,7 +816,9 @@ function ApprovalsTab({ approvals, busy, onDecide, onLoad }) {
                     tone={coverage.covered ? colors.jedi : colors.sith}
                   />
                 </>
-              ) : null}
+              ) : (
+                <KeyValue label="Blast radius" value={impact?.reason || 'unavailable'} />
+              )}
               <View style={styles.buttonRow}>
                 <View style={styles.flex}>
                   <SecondaryButton

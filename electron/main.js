@@ -26,9 +26,12 @@ let tray;
 const notifiedTaskStates = new Map();
 const runtimeLogBuffer = [];
 
-function rememberRuntimeLog(line) {
-    runtimeLogBuffer.push(line);
-    if (runtimeLogBuffer.length > 40) runtimeLogBuffer.shift();
+/** One chunk of output can hold many lines, or none. */
+function rememberRuntimeLog(text) {
+    const lines = String(text).split('\n').map((line) => line.trim()).filter(Boolean);
+    runtimeLogBuffer.push(...lines);
+    runtimeLogBuffer.splice(0, runtimeLogBuffer.length - 40);
+    return lines;
 }
 
 function checkRuntime() {
@@ -94,15 +97,11 @@ async function ensureBackend() {
     spawnedBackend = true;
 
     backendProcess.stdout.on('data', (data) => {
-        const line = data.toString().trim();
-        rememberRuntimeLog(line);
-        console.log(`[runtime] ${line}`);
+        for (const line of rememberRuntimeLog(data)) console.log(`[runtime] ${line}`);
     });
 
     backendProcess.stderr.on('data', (data) => {
-        const line = data.toString().trim();
-        rememberRuntimeLog(line);
-        console.error(`[runtime] ${line}`);
+        for (const line of rememberRuntimeLog(data)) console.error(`[runtime] ${line}`);
     });
 
     backendProcess.on('exit', (code) => {
@@ -202,7 +201,7 @@ function postJson(pathname, body = {}) {
     });
 }
 
-function getJson(pathname) {
+function getJson(pathname, timeoutMs = 2000) {
     return new Promise((resolve, reject) => {
         const req = http.get(`${RUNTIME_URL}${pathname}`, (res) => {
             let responseBody = '';
@@ -219,7 +218,7 @@ function getJson(pathname) {
         });
 
         req.on('error', reject);
-        req.setTimeout(2000, () => {
+        req.setTimeout(timeoutMs, () => {
             req.destroy();
             reject(new Error('Runtime request timed out'));
         });
@@ -343,6 +342,9 @@ function installMenu() {
 
 function installIpcHandlers() {
     ipcMain.handle('yodaman:pick-project-folder', pickProjectFolder);
+    // The startup page is a data: URL, so its origin is "null", which the runtime
+    // rightly refuses. A fetch from the page never succeeded; this process asks for it.
+    ipcMain.handle('yodaman:health', () => getJson('/api/health', 15000));
     ipcMain.handle('yodaman:retry-runtime', retryRuntime);
 
     // Repair installs every missing user-space tool at once (Ollama is left to
@@ -556,14 +558,7 @@ function diagnosticsPage({ title, message, status, logs = '' }) {
         this.disabled = true; this.textContent = 'Installing…';
         showToast('Installing ' + component + '…', 'info');
         try {
-          let result;
-          if (window.yodamanDesktop && window.yodamanDesktop.installDependency) {
-            result = await window.yodamanDesktop.installDependency(component);
-          } else {
-            const resp = await fetch(RUNTIME_URL + '/api/setup/repair', { method: 'POST' });
-            const body = await resp.json();
-            result = resp.ok ? { ok: !(body.stillMissing || []).includes(component), message: component + ' is still missing' } : { ok: false, message: body.error };
-          }
+          const result = await window.yodamanDesktop.installDependency(component);
           if (result && result.ok) {
             showToast(component + ' installed! Restart the runtime.', 'success');
             this.textContent = '✓ Installed — Restart';
@@ -637,9 +632,7 @@ function diagnosticsPage({ title, message, status, logs = '' }) {
 
     async function pollHealth() {
       try {
-        const resp = await fetch(RUNTIME_URL + '/api/health');
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        const data = await resp.json();
+        const data = await window.yodamanDesktop.health();
         updateTable(data.checks || {}, data.status);
 
         // If everything checks out and runtime is ok, redirect to app

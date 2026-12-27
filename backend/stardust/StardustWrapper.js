@@ -49,7 +49,9 @@ class StardustWrapper {
     async _buildArgs(args) {
         const bin = await this._resolveBinary();
         if (bin === 'npx') {
-            return ['openspec', ...args];
+            // --no: only a copy already in the project. npx must never download one:
+            // installing is the user's choice, and "openspec" on npm is not this tool.
+            return ['--no', 'openspec', ...args];
         }
         return args;
     }
@@ -201,14 +203,11 @@ class StardustWrapper {
             result._debug.versionRawStderr = versionStderr;
             result._debug.versionExitCode = code;
             const versionOutput = (stdout + versionStderr).trim();
-            if (versionOutput) {
-                result.version = versionOutput;
-                result.installed = true;
-            } else if (success) {
-                result.installed = true;
-            }
+            // A failed spawn writes to stderr too, and that is no version.
+            result.installed = success;
+            if (success && versionOutput) result.version = versionOutput;
             if (!result.installed) {
-                result.errors.push(`Version check returned no output (exit code: ${code}). Raw stderr: "${versionStderr.slice(0, 200)}"`);
+                result.errors.push(`Version check failed (exit code: ${code}). Raw stderr: "${versionStderr.slice(0, 200)}"`);
             }
         } catch (err) {
             result.errors.push(`Version check threw: ${err.message}`);

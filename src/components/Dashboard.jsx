@@ -251,7 +251,7 @@ export default function Dashboard() {
                         ? { model: 'Ollama', provider: 'ollama', details: healthData.checks.ollama.version || '' }
                         : { model: 'n/a', provider: 'none' },
                     database: {
-                        sizeFormatted: healthData.memory ? `${(healthData.memory.rss / 1024 / 1024).toFixed(0)} MB` : '—',
+                        sizeFormatted: '—',
                         path: '—'
                     },
                     totalChunks: 0,

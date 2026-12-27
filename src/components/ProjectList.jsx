@@ -62,6 +62,8 @@ export default function ProjectList({
             })
             setEditingPath(null)
             setDraftPath('')
+        } catch (err) {
+            window.alert(`Could not change the path: ${err.message}`)
         } finally {
             setSavingPath(null)
         }
@@ -70,7 +72,11 @@ export default function ProjectList({
     const deleteProject = async (e, project) => {
         e.stopPropagation()
         if (!window.confirm(`Delete workspace "${project.name}" from YodaMan?`)) return
-        await onDelete(project.path)
+        try {
+            await onDelete(project.path)
+        } catch (err) {
+            window.alert(`Could not remove the workspace: ${err.message}`)
+        }
     }
 
     return (

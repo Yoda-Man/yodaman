@@ -297,7 +297,7 @@ A project with no specs yet can start with **Draft Specs** (next section).
 1. **Propose**: Enter a change name (for example `add-auth-middleware`) in the Commands tab and click **Propose**. Stardust creates `openspec/changes/<name>/` with template `proposal.md`, `design.md` and `tasks.md`. It does not read your code or write specs: fill in the templates, and describe the requirements the change adds, modifies or removes as spec deltas under `openspec/changes/<name>/specs/`.
 2. **Implement**: Make the change yourself or with Yoda-Agent, ticking off `tasks.md` as you go.
 3. **Validate**: Runs `openspec validate <name>` to check the change and its spec deltas.
-4. **Archive**: Runs `openspec archive <name>`. The change moves to the archive and its spec deltas are merged into `openspec/specs/`. This is how specs are created and updated.
+4. **Archive**: Asks you to confirm, then runs `openspec archive <name>`. The change moves to the archive and its spec deltas are merged into `openspec/specs/`. This is how specs are created and updated.
 
 There is no separate Apply step: archiving a change is what applies its spec deltas.
 

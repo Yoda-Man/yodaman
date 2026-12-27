@@ -26,3 +26,9 @@ test('JavaScript eval is never allowed', () => {
     expect(csp).not.toMatch(/'unsafe-eval'/);
     expect(directive('script-src')).not.toContain("'unsafe-inline'");
 });
+
+test('the headers are set before the body is read, so a refused request carries them', () => {
+    expect(server.indexOf("setHeader('X-Frame-Options'")).toBeGreaterThan(-1);
+    expect(server.indexOf("setHeader('X-Frame-Options'")).toBeLessThan(server.indexOf('app.use(express.json())'));
+    expect(server.indexOf("setHeader('X-Frame-Options'")).toBeLessThan(server.indexOf('app.use(cors('));
+});

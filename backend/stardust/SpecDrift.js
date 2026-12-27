@@ -30,7 +30,7 @@ const path = require('path');
 const graphFacts = require('../infrastructure/GraphFacts');
 const logger = require('../infrastructure/Logger');
 const { isTestFile } = require('../infrastructure/ImpactAnalyzer');
-const { isIgnoredPath, MINIFIED } = require('../../shared/ignoredPaths');
+const { IGNORED_DIRECTORIES, isIgnoredPath, MINIFIED } = require('../../shared/ignoredPaths');
 
 // Only count references that look like real source paths. A bare word could be
 // anything; a path with a directory separator or a known code extension is a
@@ -66,6 +66,16 @@ function isNotSource(reference) {
 function existsInWorkspace(projectRoot, reference) {
     const full = path.resolve(projectRoot, reference);
     return full.startsWith(path.resolve(projectRoot) + path.sep) && fs.existsSync(full);
+}
+
+/** Every file name under the workspace, for a file cited by name alone that is newer than the graph. */
+function fileNamesIn(dir, names) {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_err) { return; /* an unreadable folder only hides its own names */ }
+    for (const entry of entries) {
+        if (entry.isFile()) names.add(entry.name);
+        else if (entry.isDirectory() && !IGNORED_DIRECTORIES.includes(entry.name)) fileNamesIn(path.join(dir, entry.name), names);
+    }
 }
 
 /** Locate the OpenSpec root, honouring the CLI's own layout. */
@@ -185,6 +195,7 @@ function detectDrift(projectRoot, { minDependents = 2, facts = null, specs: preR
             else if (!isNotSource(reference)) missing.push({ spec: spec.id, reference });
         }
     }
+    if (missing.some(({ reference }) => !reference.includes('/'))) fileNamesIn(projectRoot, onDisk);
     const staleReferences = missing.filter(({ reference }) => reference.includes('/') || !onDisk.has(reference));
 
     // Load-bearing modules with no recorded intent anywhere in the specs. Prose,

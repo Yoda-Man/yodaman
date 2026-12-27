@@ -1,7 +1,7 @@
 /**
  * @jest-environment ./tests/helpers/jsdomEnvironment.js
  */
-const { serve, mount, fail, stream, screen, fireEvent, waitFor, within } = require('../helpers/ui');
+const { serve, mount, fail, stream, screen, fireEvent, waitFor, within, act } = require('../helpers/ui');
 
 const A = { id: 'a', name: 'alpha', path: '/w/alpha' };
 const B = { id: 'b', name: 'beta', path: '/w/beta' };
@@ -138,4 +138,19 @@ test('a saved answer shows its tool calls as finished, not running for ever', as
     expect(screen.getByText('done')).toBeTruthy();
     expect(screen.getByText('User rejected this change.')).toBeTruthy();
     expect(screen.queryByText('running…')).toBeNull();
+});
+
+test('a slow stream that ends without an answer says so, not "Still working"', async () => {
+    jest.useFakeTimers();
+    try {
+        let finish;
+        serve({ ...quiet, 'POST /api/agent/task': stream(new Promise((resolve) => { finish = resolve; })) });
+        mount('components/AgentChatTab', { selectedProject: A });
+        ask('slow');
+        await act(async () => { await jest.advanceTimersByTimeAsync(10500); });
+        expect(document.body.textContent).toContain('Still working');
+        await act(async () => { finish({ type: 'noop' }); await jest.advanceTimersByTimeAsync(10); });
+        expect(document.body.textContent).toContain('ended without an answer');
+        expect(document.body.textContent).not.toContain('Still working');
+    } finally { jest.useRealTimers(); }
 });

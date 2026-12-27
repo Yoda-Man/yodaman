@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Graph map preview
-`GET /api/graphify/map?path=<workspace>&limit=<n>&rank=<order|degree>` SHALL return a bounded, read-only view of the graph. It MUST NOT build or write anything, and MUST leave out nodes whose source file no longer exists or is minified (`*.min.js`), and their links.
+`GET /api/graphify/map?path=<workspace>&limit=<n>&rank=<order|degree>` SHALL return a bounded, read-only view of the graph. It MUST NOT build or write anything, and MUST leave out nodes whose source file no longer exists or is minified (`*.min.js`, `.mjs`, `.cjs` or `.css`), and their links.
 
 #### Scenario: Shape
 - **WHEN** the map is requested

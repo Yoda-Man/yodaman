@@ -10,7 +10,13 @@
 - [x] 3.0 Stardust archive, task clearing, approval details, Ask, error shapes, with tests
 - [x] 3.1 Drift, startup adoption, graph preview and watcher fixes, with tests
 
-## 4. Release
-- [x] 4.1 Development tools patched; one test run in the gate
-- [x] 4.2 Docs checked against the code
-- [ ] 4.3 `release:verify` exits 0 on the built packages
+## 4. Desktop and dead weight
+- [x] 4.1 Startup page reads health through the main process, with a test that starts the real shell
+- [x] 4.2 Unused packages, files and functions removed, with a guard test
+- [x] 4.3 Holocron VR and Lightsaber at 0.6.8
+
+## 5. Release
+- [x] 5.1 Development tools patched; one test run in the gate
+- [x] 5.2 Docs checked against the code
+- [x] 5.4 Every requirement read against the code by independent reviewers; each mismatch fixed with a test, or the spec corrected
+- [ ] 5.3 `release:verify` exits 0 on the built packages

@@ -99,7 +99,7 @@ function extractToolCalls(response, limit = MAX_PARALLEL_TOOL_CALLS) {
     // angle-bracket form is still parsed because a model may emit it from
     // habit.
     const raw = [
-        ...[...response.matchAll(/TOOL_CALL\s*(?=\{)/g)].map((m) => ({
+        ...[...response.matchAll(/TOOL_CALL\s*(?:```\w*\s*)?(?=\{)/g)].map((m) => ({
             index: m.index,
             1: jsonObjectAt(response, m.index + m[0].length)
         })),
@@ -318,6 +318,7 @@ function proposedContent(toolCall, oldContent) {
     }
 }
 
+const MAX_TASKS_IN_MEMORY = 50;
 const FINISHED_STATUSES = new Set(['completed', 'error', 'cancelled']);
 
 
@@ -328,7 +329,7 @@ class AgentReasoningEngine {
         /** @type {Map<string, object>} Recent task state for external clients. */
         // A restart ends every loop and drops every approval resolver, so a task
         // stored mid-flight can neither resume nor be approved: close it.
-        this.tasks = new Map(taskStore.list().map((task) => [task.taskId, FINISHED_STATUSES.has(task.status) && !task.pendingApproval
+        this.tasks = new Map(taskStore.list().slice(0, MAX_TASKS_IN_MEMORY).map((task) => [task.taskId, FINISHED_STATUSES.has(task.status) && !task.pendingApproval
             ? task
             : { ...task, status: 'cancelled', pendingApproval: null, error: task.error || 'Interrupted by a runtime restart.' }]));
         /** @type {Set<string>} Task IDs that should stop at the next safe point. */
@@ -422,12 +423,7 @@ Rules:
         const approved = decision === true;
         const resolver = this.pendingApprovals.get(taskId);
         if (resolver) {
-            const task = this.tasks.get(taskId);
-            if (task) {
-                task.status = approved ? 'running' : 'rejected';
-                task.pendingApproval = null;
-                task.updatedAt = new Date().toISOString();
-            }
+            if (this.tasks.has(taskId)) this.recordTask(taskId, { status: approved ? 'running' : 'rejected', pendingApproval: null });
             resolver(approved);
             this.pendingApprovals.delete(taskId);
         }
@@ -437,12 +433,11 @@ Rules:
      * Requests cancellation for an active task.
      */
     cancelTask(taskId) {
-        this.cancelledTasks.add(taskId);
         const task = this.tasks.get(taskId);
-        if (task) {
-            task.status = 'cancelling';
-            task.updatedAt = new Date().toISOString();
-        }
+        // A finished task has nothing left to stop, and its record must stay as it ended.
+        if (FINISHED_STATUSES.has(task?.status)) return;
+        this.cancelledTasks.add(taskId);
+        if (task) this.recordTask(taskId, { status: 'cancelling' });
         const resolver = this.pendingApprovals.get(taskId);
         if (resolver) {
             resolver(false);
@@ -452,6 +447,16 @@ Rules:
 
     isCancelled(taskId) {
         return this.cancelledTasks.has(taskId);
+    }
+
+    /** Close a cancelled task: tell the client, record it, and return no answer. */
+    endCancelled(taskId, onStep) {
+        const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
+        this.recordTaskEvent(taskId, event);
+        if (onStep) onStep(event);
+        this.recordTask(taskId, { status: 'cancelled', pendingApproval: null });
+        this.cancelledTasks.delete(taskId);
+        return null;
     }
 
     getTasks() {
@@ -489,8 +494,9 @@ Rules:
         };
         this.tasks.set(taskId, nextTask);
 
-        if (this.tasks.size > 50) {
-            const oldest = this.getTasks().at(-1);
+        if (this.tasks.size > MAX_TASKS_IN_MEMORY) {
+            // Never one that is still running or waiting for a decision.
+            const oldest = this.getTasks().findLast((task) => task.taskId !== taskId && FINISHED_STATUSES.has(task.status));
             if (oldest) this.tasks.delete(oldest.taskId);
         }
 
@@ -587,6 +593,7 @@ Rules:
             // and keeping it lazy keeps the engine's import graph acyclic.
             const { search } = require('./SearchPipeline');
             const { results: hits, pillars } = await search({ query, project: metadata.projectId, top: params.top });
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
             logger.info('agent_search_completed', { taskId, hits: hits.length, pillars });
             emit({ type: 'tool_end', taskId, tool: 'search', result: hits.slice(0, DIRECT_SEARCH_TOP) });
             const workspaceName = String(metadata.projectId).split(/[\\/]/).filter(Boolean).pop() || 'this workspace';
@@ -708,6 +715,7 @@ Rules:
 
         try {
             const result = await toolBox.callTool(name, parameters);
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
             const output = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
             emit({ type: 'tool_end', taskId, tool: name, result: output });
 
@@ -817,11 +825,7 @@ Rules:
         });
 
         if (this.isCancelled(taskId)) {
-            const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
-            this.recordTaskEvent(taskId, event);
-            if (onStep) onStep(event);
-            this.recordTask(taskId, { status: 'cancelled', pendingApproval: null });
-            this.cancelledTasks.delete(taskId);
+            this.endCancelled(taskId, onStep);
             return 'cancelled';
         }
 
@@ -863,6 +867,7 @@ Rules:
             if (decision !== 'approved') return decision;
             emit({ type: 'tool_start', taskId, tool: toolCall.name, params: toolBox.sanitizeParameters ? toolBox.sanitizeParameters(toolCall.parameters) : toolCall.parameters });
             const result = await toolBox.callTool(toolCall.name, toolCall.parameters);
+            metadata.touchedWorkspaces.add(project);
             emit({ type: 'tool_end', taskId, tool: toolCall.name, result });
             return 'approved';
         };
@@ -874,12 +879,7 @@ Rules:
             const drafted = await toolBox.callTool('specDraft', { project });
             emit({ type: 'tool_end', taskId, tool: 'specDraft', result: drafted.message });
             // Drafting takes minutes on a local model; honour a Stop pressed meanwhile.
-            if (this.isCancelled(taskId)) {
-                emit({ type: 'task_cancelled', taskId, message: 'Task cancelled.' });
-                this.recordTask(taskId, { status: 'cancelled' });
-                this.cancelledTasks.delete(taskId);
-                return null;
-            }
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
 
             const skippedLines = (drafted.skipped || []).map(entry => `- ${entry.capability}: skipped, ${entry.reason}`);
             if (!drafted.available || drafted.drafts.length === 0) {
@@ -901,7 +901,6 @@ Rules:
                 if (decision === 'cancelled') return null;
                 (decision === 'approved' ? written : rejected).push(draft.relativePath);
             }
-            if (written.length) this.refreshTouchedWorkspaces(new Set([project]), taskId);
 
             return finish([
                 written.length
@@ -919,7 +918,22 @@ Rules:
         }
     }
 
+    /** Run a task, and leave its record closed and its workspaces refreshed however it ends. */
     async executeTask(task, taskId, onStep, metadata = {}) {
+        // Workspaces this task wrote to: a cancel or a crash does not undo an approved write.
+        const touchedWorkspaces = new Set();
+        try {
+            return await this.runTask(task, taskId, onStep, { ...metadata, touchedWorkspaces });
+        } catch (err) {
+            this.recordTask(taskId, { status: 'error', error: err.message, pendingApproval: null });
+            throw err;
+        } finally {
+            this.cancelledTasks.delete(taskId);
+            this.refreshTouchedWorkspaces(touchedWorkspaces, taskId);
+        }
+    }
+
+    async runTask(task, taskId, onStep, metadata) {
         const now = new Date().toISOString();
         this.recordTask(taskId, {
             task,
@@ -1040,8 +1054,6 @@ Rules:
         });
 
         let iteration = 0;
-        // Workspaces this task wrote to, refreshed once when the task ends.
-        const touchedWorkspaces = new Set();
         let finalAnswer = '';
         // What the agent has looked at, kept so running out of steps can
         // still point somewhere. See answerFromEvidence.
@@ -1052,14 +1064,7 @@ Rules:
         logger.info('agent_loop_started', { taskPreview: task.substring(0, 50) });
 
         while (iteration < this.maxIterations) {
-            if (this.isCancelled(taskId)) {
-                const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
-                this.recordTaskEvent(taskId, event);
-                if (onStep) onStep(event);
-                this.recordTask(taskId, { status: 'cancelled' });
-                this.cancelledTasks.delete(taskId);
-                return null;
-            }
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
 
             iteration++;
             logger.info('agent_iteration', { iteration, maxIterations: this.maxIterations });
@@ -1091,14 +1096,7 @@ Rules:
             const raw = await localModel.ask(prompt);
             const output = String(raw.output || '');
 
-            if (this.isCancelled(taskId)) {
-                const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
-                this.recordTaskEvent(taskId, event);
-                if (onStep) onStep(event);
-                this.recordTask(taskId, { status: 'cancelled' });
-                this.cancelledTasks.delete(taskId);
-                return null;
-            }
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
             
             const response = output.trim();
             conversation.addAssistant(response);
@@ -1164,7 +1162,7 @@ Rules:
                 const event = { type: 'error', taskId, message: reason };
                 this.recordTaskEvent(taskId, event);
                 if (onStep) onStep(event);
-                this.recordTask(taskId, { status: 'error', error: reason });
+                this.recordTask(taskId, { error: reason });
                 conversation.addNote(`Error: ${reason}`);
 
                 // Only when nothing else survived. If some calls parsed, run
@@ -1212,9 +1210,10 @@ Rules:
 
                 // allSettled, not all: one failing read must not discard the
                 // results of the others — that is the defect being fixed.
-                const settled = await Promise.allSettled(
-                    extracted.calls.map(({ call }) => toolBox.callTool(call.name, call.parameters))
-                );
+                const keys = extracted.calls.map(({ call }) => JSON.stringify([call.name, call.parameters]));
+                const settled = await Promise.allSettled(extracted.calls.map(async ({ call }, i) => (refused.has(keys[i])
+                    ? { error: `You already made this exact call and it did not work: ${refused.get(keys[i])}` }
+                    : toolBox.callTool(call.name, call.parameters))));
 
                 // Recorded in CALL order, after every one has settled — never
                 // in completion order. ConversationBuffer.addToolResult
@@ -1226,6 +1225,7 @@ Rules:
                     const result = outcome.status === 'fulfilled'
                         ? outcome.value
                         : { error: outcome.reason?.message || 'tool failed' };
+                    if (result?.error && !refused.has(keys[i])) refused.set(keys[i], String(result.error));
 
                     conversation.addToolResult(call.name, result, call.parameters);
                     collectEvidence(evidence, call.name, call.parameters, result);
@@ -1308,7 +1308,7 @@ Rules:
                     // and the graph stale the moment it lands. Mark the workspace dirty and refresh once
                     // when the task ends, rather than rebuilding per write.
                     if (gated && !result?.error && metadata.projectId) {
-                        touchedWorkspaces.add(metadata.projectId);
+                        metadata.touchedWorkspaces.add(metadata.projectId);
                     }
 
                     const endEvent = { type: 'tool_end', taskId, tool: toolCall.name, result };
@@ -1327,7 +1327,7 @@ Rules:
                     const event = { type: 'error', taskId, message: err.message };
                     this.recordTaskEvent(taskId, event);
                     if (onStep) onStep(event);
-                    this.recordTask(taskId, { status: 'error', error: err.message });
+                    this.recordTask(taskId, { error: err.message });
                 }
             } else {
                 logger.info('agent_task_completed');
@@ -1348,20 +1348,11 @@ Rules:
         if (iteration >= this.maxIterations && !finalAnswer) {
             logger.warn('agent_max_iterations_reached', { maxIterations: this.maxIterations, evidence: evidence.size });
             finalAnswer = await this.answerFromEvidence({ conversation, evidence, metadata, taskId });
-            if (this.isCancelled(taskId)) {
-                const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
-                this.recordTaskEvent(taskId, event);
-                if (onStep) onStep(event);
-                this.recordTask(taskId, { status: 'cancelled' });
-                this.cancelledTasks.delete(taskId);
-                return null;
-            }
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
         }
 
         this.recordTask(taskId, { status: 'completed', finalAnswer });
         this.recordTaskEvent(taskId, { type: 'final_answer', taskId, answer: finalAnswer });
-        this.cancelledTasks.delete(taskId);
-        this.refreshTouchedWorkspaces(touchedWorkspaces, taskId);
         return finalAnswer;
     }
 
@@ -1405,9 +1396,7 @@ Rules:
 function repairJSON(raw) {
     let s = raw.trim();
     // Strip markdown backtick fences some models wrap JSON in
-    if (s.startsWith('```') && s.endsWith('```')) {
-        s = s.slice(3, -3).trim();
-    }
+    s = s.replace(/^```\w*\s*/, '').replace(/\s*```$/, '');
     // Fix trailing comma before }
     s = s.replace(/,\s*}/g, '}');
     // Fix trailing comma before ]
@@ -1423,10 +1412,10 @@ function repairJSON(raw) {
         }
     }
     // Add missing closing brace
-    if (s.startsWith('{') && !s.endsWith('}')) {
+    if (s.startsWith('{')) {
         const openBraces = (s.match(/{/g) || []).length;
         const closeBraces = (s.match(/}/g) || []).length;
-        s += '}'.repeat(openBraces - closeBraces);
+        s += '}'.repeat(Math.max(0, openBraces - closeBraces));
     }
     // Verify the repair actually parses
     try { JSON.parse(s); return s; } catch (_) { return null; }

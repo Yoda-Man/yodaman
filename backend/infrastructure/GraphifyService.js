@@ -930,7 +930,7 @@ module.exports = {
     async map(projectPath, { limit = 80, rank = 'order' } = {}) {
         const { graph: live, missing } = withoutMissingFiles(this.readGraph(projectPath), projectPath);
         const graph = withoutMinifiedFiles(live);
-        const max = Math.min(Math.max(Number(limit) || 80, 1), MAX_MAP_NODES);
+        const max = Math.min(Number(limit) > 0 ? Math.max(Number(limit), 1) : 80, MAX_MAP_NODES);
         const nodes = selectMapNodes(graph, max, rank).map(node => ({
             id: node.id,
             label: node.label || node.id,
@@ -1051,7 +1051,7 @@ module.exports = {
             '--label',
             path.basename(projectPath)
         ]);
-        return { output, message: result.stdout || result.stderr };
+        return { output, message: truncate(result.stdout || result.stderr) };
     },
 
     freshness(projectPath, { scanSources = true } = {}) {

@@ -373,7 +373,7 @@ function which(name) {
                 encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
             }).trim();
             const brewBin = path.join(brewPrefix, 'bin', name);
-            if (fs.existsSync(brewBin)) return brewBin;
+            if (isRunnable(brewBin)) return brewBin;
         } catch (_) { /* brew not available */ }
     }
 
@@ -383,7 +383,7 @@ function which(name) {
             const result = execFileSync('where', [name], {
                 encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
             }).trim().split('\n')[0];
-            if (result && isFile(result)) return result;
+            if (result && isRunnable(result)) return result;
         } catch (_) { /* where not available or not found */ }
     }
 
@@ -444,7 +444,9 @@ function isOlder(a, b) {
 function getVersion(binPath, versionArgs) {
     return new Promise((resolve) => {
         execFile(binPath, versionArgs, { timeout: 10000 }, (err, stdout, stderr) => {
-            const version = parseVersion(stdout);
+            // After a failure only a real number counts: "Error: broken install" is no version.
+            const parsed = parseVersion(stdout);
+            const version = err && !/^\d/.test(parsed || '') ? null : parsed;
             if (err && !version) {
                 const interpreter = err.code === 'ENOENT' && isFile(binPath) && shebangInterpreter(binPath);
                 if (interpreter) {

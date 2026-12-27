@@ -277,6 +277,7 @@ async function main() {
         });
         if (!await waitForRuntime(45000)) {
             child.kill('SIGKILL');
+            fs.rmSync(dataDir, { recursive: true, force: true });
             throw new Error('Runtime did not become healthy in time.');
         }
     }

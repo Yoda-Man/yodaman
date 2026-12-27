@@ -71,57 +71,6 @@ async function getCommitHistory(workspacePath, filePath, limit = 100) {
     })));
 }
 
-async function getFileBlame(workspacePath, filePath) {
-    const git = gitFor(workspacePath);
-    const relative = relativeFile(workspacePath, filePath);
-    if (!relative) {
-        const err = new Error('filePath is required');
-        err.status = 400;
-        throw err;
-    }
-
-    const output = await git.raw(['blame', '--line-porcelain', '--', relative]);
-    const lines = [];
-    let current = null;
-    let lineNumber = 0;
-
-    for (const rawLine of output.split('\n')) {
-        if (/^[0-9a-f]{40}\s/.test(rawLine)) {
-            const [hash] = rawLine.split(/\s+/);
-            current = { hash };
-        } else if (current && rawLine.startsWith('author ')) {
-            current.author = rawLine.slice('author '.length);
-        } else if (current && rawLine.startsWith('author-time ')) {
-            current.date = new Date(Number(rawLine.slice('author-time '.length)) * 1000).toISOString();
-        } else if (current && rawLine.startsWith('summary ')) {
-            current.summary = rawLine.slice('summary '.length);
-        } else if (current && rawLine.startsWith('\t')) {
-            lineNumber += 1;
-            lines.push({
-                line: lineNumber,
-                hash: current.hash,
-                author: current.author || '',
-                date: current.date || '',
-                summary: current.summary || '',
-                content: rawLine.slice(1)
-            });
-            current = null;
-        }
-    }
-
-    return lines;
-}
-
-async function getChangeFrequency(workspacePath, filePath, days = 30) {
-    const git = gitFor(workspacePath);
-    const relative = relativeFile(workspacePath, filePath);
-    const sinceDays = Math.max(1, Math.min(Number(days) || 30, 3650));
-    const args = ['log', `--since=${sinceDays} days ago`, '--pretty=format:%H'];
-    if (relative) args.push('--', relative);
-    const output = await git.raw(args);
-    return output.split('\n').filter(Boolean).length;
-}
-
 async function getHeatmapData(workspacePath, days = 30) {
     const window = Math.max(1, Math.min(Math.trunc(Number(days)) || 30, 3650));
     const git = gitFor(workspacePath);
@@ -130,7 +79,11 @@ async function getHeatmapData(workspacePath, days = 30) {
         `--since=${window} days ago`,
         '--date=iso-strict',
         '--pretty=format:commit%x09%H%x09%an%x09%ad',
-        '--name-only'
+        '--name-only',
+        // Paths from the workspace folder, as everywhere else, even inside a larger repository.
+        '--relative',
+        '--',
+        '.'
     ]);
     const byFile = new Map();
     let current = null;
@@ -224,7 +177,7 @@ async function getCommitDiff(workspacePath, commitHash) {
 
     const git = gitFor(workspacePath);
     const [summary, meta] = await Promise.all([
-        git.raw(['show', '--numstat', '--format=', '--no-renames', '--end-of-options', commitHash]),
+        git.raw(['show', '--numstat', '--relative', '--format=', '--no-renames', '--end-of-options', commitHash]),
         git.raw(['show', '-s', '--date=iso-strict', '--pretty=format:%H%x09%an%x09%ad%x09%s', '--end-of-options', commitHash])
     ]);
     const [hash, author, date, ...messageParts] = meta.trim().split('\t');
@@ -276,8 +229,6 @@ async function getBranchInfo(workspacePath) {
 
 module.exports = {
     getCommitHistory,
-    getFileBlame,
-    getChangeFrequency,
     getHeatmapData,
     getTimeline,
     getCommitDiff,

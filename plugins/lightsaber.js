@@ -67,8 +67,10 @@ function healthScore(fd) {
  * on one unreadable folder, and both still printed what they found.
  */
 function outputLines(command, args, limit) {
-  return new Promise((resolve) => {
-    execFile(command, args, { maxBuffer: 64 * 1024 * 1024 }, (_err, stdout = '') => {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { maxBuffer: 64 * 1024 * 1024 }, (err, stdout = '') => {
+      // Zero findings from a tool that never ran would read as a clean result.
+      if (err?.code === 'ENOENT') return reject(new Error(`"${command}" is needed for this and is not installed.`));
       resolve(String(stdout).split('\n').filter(Boolean).slice(0, limit));
     });
   });
@@ -92,7 +94,8 @@ function grepTodos(workspacePath) {
  */
 async function countTodosByFile(workspacePath) {
   const counts = {};
-  for (const line of await grepTodos(workspacePath)) {
+  // Without grep the score only loses its TODO part; find-todos itself says why.
+  for (const line of await grepTodos(workspacePath).catch(() => [])) {
     const absolute = line.split(':')[0];
     const relative = path.relative(workspacePath, absolute).split(path.sep).join('/');
     if (relative) counts[relative] = (counts[relative] || 0) + 1;

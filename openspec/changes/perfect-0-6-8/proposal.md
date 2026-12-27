@@ -16,6 +16,9 @@
 - A Graphify failure failed the whole of Ask, and malformed JSON was reported as a crash.
 - The advice for a small context window did nothing, and the app had no way to disable a plugin.
 - Development tools had known advisories.
+- The desktop app never opened by itself: the runtime refused the startup page's health check, so every user had to press Continue.
+- Unused packages, files and functions had piled up.
+- Reading all 17 specs against the code found more: an unreadable `config.json` was overwritten by the next change, `node --eval=1` passed the inline-code check, audit entries held patch text, a failed audit clear said it had worked, `npx` could download an unrelated package called `openspec`, and Git history was wrong for a workspace inside a larger repository.
 
 ## What Changes
 - User plugins live in the data folder; bundled ones are read-only.
@@ -23,6 +26,8 @@
 - Interface tests mount the real components, and the interface has its own coverage floor.
 - `npm audit` is clean for development tools too, and is a CI and release check.
 - `release:verify` runs the suite once, not twice.
+- The startup page asks the main process for the runtime's health.
+- `autoprefixer`, `postcss` and `nodemon` are gone, with every file and function nothing used. All bundled plugins are at 0.6.8.
 
 ## Impact
 Plugins added to 0.6.7 or older must be copied to the new folder once, before upgrading (`UPGRADING.md`).

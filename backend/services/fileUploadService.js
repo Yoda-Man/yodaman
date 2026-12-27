@@ -136,6 +136,13 @@ function cleanupExpiredTempFiles(now = Date.now()) {
             removed.push(fileId);
         }
     }
+    // Files a restart left behind: nothing in memory names them any more.
+    const tempDir = path.join(storageRoot(), 'temp');
+    const known = new Set([...tempFiles.values()].map((file) => file.path));
+    for (const name of fs.existsSync(tempDir) ? fs.readdirSync(tempDir) : []) {
+        const filePath = path.join(tempDir, name);
+        if (!known.has(filePath) && now - fs.statSync(filePath).mtimeMs > TEMP_TTL_MS) fs.rmSync(filePath, { force: true });
+    }
     return removed;
 }
 
