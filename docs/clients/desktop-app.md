@@ -54,7 +54,7 @@ The current Electron Builder configuration uses `asar: false` intentionally. The
 ## Runtime Behavior
 
 - If a YodaMan runtime is already available on port `3090`, the desktop app reuses it. Electron then cannot restart it, and leaves it running on quit.
-- If no runtime is available, Electron starts `server.js` as a sidecar process, with `YODAMAN_DATA_DIR` set to the app's user-data folder so `config.json` and `yodaman.db` live outside the bundle.
+- If no runtime is available, Electron starts `server.js` as a sidecar process, with `YODAMAN_DATA_DIR` set to the app's user-data folder so settings, history, chat sessions and plugins you add live outside the bundle and survive an upgrade.
 - The sidecar process is stopped when the Electron app quits.
 - The desktop menu includes `Restart Managed Runtime` for sidecars started by Electron.
 - The desktop menu and tray include `Copy Mobile Pairing Link` to create and copy a `yodaman://pair` link. The link carries this machine's LAN address, which a phone can reach once the runtime listens beyond loopback; see [Linking YodaMan Mobile](mobile-linking.md).

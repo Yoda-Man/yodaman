@@ -288,7 +288,7 @@ describe('MCP tools return real data', () => {
         if (fs.existsSync(config)) fs.copyFileSync(config, path.join(dataDir, 'config.json'));
         server = spawn(process.execPath, [path.join(rootDir, 'server.js')], {
             cwd: rootDir,
-            env: { ...process.env, NODE_ENV: 'production', YODAMAN_PORT: String(LIVE_PORT), YODAMAN_DATA_DIR: dataDir, YODAMAN_LOG_DIR: path.join(dataDir, 'logs') },
+            env: { ...process.env, NODE_ENV: 'production', YODAMAN_PORT: String(LIVE_PORT), YODAMAN_DATA_DIR: dataDir, YODAMAN_WATCH_DEBOUNCE_MS: String(24 * 60 * 60 * 1000), YODAMAN_LOG_DIR: path.join(dataDir, 'logs') },
             stdio: ['ignore', 'pipe', 'pipe']
         });
 

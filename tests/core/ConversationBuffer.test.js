@@ -23,7 +23,7 @@ describe('ConversationBuffer', () => {
 
         const prompt = buffer.render();
         expect(prompt).not.toContain('x'.repeat(20_000));
-        expect(prompt).toMatch(/more characters omitted from the transcript/);
+        expect(prompt).toMatch(/Call readFile with startLine \d+ for more/);
         expect(prompt.length).toBeLessThan(20_000);
     });
 
@@ -47,7 +47,7 @@ describe('ConversationBuffer', () => {
 
         buffer.addToolResult('specDrift', { staleCount: 3 });
         for (let i = 0; i < 10; i++) {
-            buffer.addToolResult('readFile', { content: 'z'.repeat(1500), marker: `turn-${i}` });
+            buffer.addToolResult('readFile', { content: `turn-${i} ${'z'.repeat(1500)}` });
         }
 
         const prompt = buffer.render();
@@ -143,7 +143,7 @@ describe('ConversationBuffer', () => {
 
             const prompt = buffer.render();
             expect(prompt).toContain('System (Tool Result)');
-            expect(prompt).toMatch(/more characters omitted/);
+            expect(prompt).toMatch(/Call readFile with startLine \d+ for more/);
             expect(prompt.length).toBeLessThanOrEqual(2500);
         });
 
@@ -151,5 +151,27 @@ describe('ConversationBuffer', () => {
             expect(ConversationBuffer.DEFAULT_MAX_PROMPT_CHARS).toBe(9000);
             expect(makeBuffer().maxPromptChars).toBe(9000);
         });
+    });
+
+    test('a long file is cut on a line and says where to continue', () => {
+        const buffer = makeBuffer({ maxPromptChars: 4000 + SYSTEM.length + TASK.length });
+        const lines = Array.from({ length: 400 }, (_, i) => `const line${i + 1} = "${i + 1}";`);
+        buffer.addToolResult('readFile', { content: lines.join('\n') });
+        const prompt = buffer.render();
+        const [, last, total, next] = prompt.match(/\[lines 1-(\d+) of (\d+) shown\. Call readFile with startLine (\d+) for more\]/).map(Number);
+        expect(total).toBe(400);
+        expect(next).toBe(last + 1);
+        expect(prompt).toContain(lines[last - 1]);       // whole, as written, not JSON-escaped
+        expect(prompt).not.toContain(`line${next} =`);
+    });
+
+    test('a digest keeps which files a step found', () => {
+        const buffer = makeBuffer({ maxPromptChars: 100 });
+        buffer.addToolResult('searchCode', [{ filePath: 'src/auth.js' }, { filePath: 'src/login.js' }]);
+        buffer.addToolResult('readFile', { content: 'x' }, { filePath: '/ws/src/auth.js' });
+        for (let i = 0; i < 6; i++) buffer.addToolResult('readFile', { content: 'w'.repeat(500) });
+        const prompt = buffer.render();
+        expect(prompt).toContain('searchCode → src/auth.js, src/login.js');
+        expect(prompt).toContain('readFile(/ws/src/auth.js) → ok');
     });
 });

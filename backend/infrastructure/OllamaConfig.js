@@ -24,6 +24,9 @@ const logger = require('./Logger');
 const PLIST_PATH = path.join(os.homedir(), 'Library', 'LaunchAgents', 'homebrew.mxcl.ollama.plist');
 const ALLOWED_VALUES = [8192, 16384, 32768, 65536, 131072];
 const RECOMMENDED = 32768;
+// What YodaMan asks for when nothing is configured: enough for a file and its
+// context, and safe beside a 9B model. Ollama's own default can be 4,096.
+const DEFAULT_CONTEXT = 8192;
 const DEFAULT_URL = 'http://127.0.0.1:11434';
 
 /**
@@ -76,6 +79,11 @@ function inspect() {
     return { managed, manager: managed ? 'brew' : 'unknown', plistPath: managed ? PLIST_PATH : null, configured, recommended: RECOMMENDED, allowed: ALLOWED_VALUES };
 }
 
+/** The context window every YodaMan model call asks for: the configured one, else the default. */
+function servedContextTokens({ configured } = inspect()) {
+    return configured || DEFAULT_CONTEXT;
+}
+
 /** Insert or replace OLLAMA_CONTEXT_LENGTH inside the plist's EnvironmentVariables. */
 function withContextLength(plist, tokens) {
     const entry = `\t\t<key>OLLAMA_CONTEXT_LENGTH</key>\n\t\t<string>${tokens}</string>`;
@@ -118,7 +126,7 @@ async function setContextLength(tokens) {
     if (!state.managed) {
         const err = new Error(
             'Ollama is not managed by Homebrew here, so YodaMan cannot change it safely. '
-            + `Set OLLAMA_CONTEXT_LENGTH=${requested} in the environment Ollama runs under and restart it.`
+            + `Start YodaMan with OLLAMA_CONTEXT_LENGTH=${requested} instead; it asks Ollama for that window.`
         );
         err.status = 409;
         throw err;
@@ -151,4 +159,4 @@ async function setContextLength(tokens) {
     return { applied: requested, restarted: true, backupPath };
 }
 
-module.exports = { ollamaUrl, inspect, setContextLength, withContextLength, ALLOWED_VALUES, RECOMMENDED, PLIST_PATH };
+module.exports = { servedContextTokens, ollamaUrl, inspect, setContextLength, withContextLength, ALLOWED_VALUES, RECOMMENDED, PLIST_PATH };

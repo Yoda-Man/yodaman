@@ -5,7 +5,7 @@
 Upgrade in place:
 
 ```bash
-npm install -g yodaman@latest
+npm install -g yodaman@latest   # or, with Homebrew: brew upgrade yodaman
 ```
 
 If you use the desktop app, download the new `.dmg`, `.AppImage` or Windows
@@ -14,6 +14,29 @@ installer and replace the old one. If you run from source, `git pull && npm inst
 Restart the runtime afterwards so the new version is the one serving requests.
 Anything connected over MCP picks up the new server the next time it spawns it;
 no client configuration changes across 0.5.x and 0.6.x.
+
+### Coming from 0.6.7 or older to 0.6.8
+
+**If you added a plugin, copy it before you upgrade.** Up to 0.6.7, plugins you
+uploaded, created with `yodaman create-plugin` or dropped in by hand were kept in
+the install's own `plugins` folder, which the upgrade replaces. From 0.6.8 they live
+in `plugins/` in your data folder, and every later upgrade keeps them.
+
+1. Copy your plugin files out of the old install's `plugins` folder. For the npm
+   package that is `$(npm root -g)/yodaman/plugins`. Leave the bundled ones behind
+   (they are listed in [plugins/README.md](plugins/README.md#bundled-plugins)).
+2. Put them in the data folder's `plugins` folder, and create it if it is missing:
+   `~/Library/Application Support/YodaMan/plugins` on macOS,
+   `%APPDATA%\YodaMan\plugins` on Windows, `~/.config/YodaMan/plugins` on Linux,
+   or `$YODAMAN_DATA_DIR/plugins`.
+3. Upgrade, then start YodaMan.
+
+You can also keep your plugin files anywhere and upload them again after the
+upgrade. The desktop app carries its own copy of the runtime, so replace the app
+itself with the 0.6.8 version too.
+
+Bundled plugins can no longer be deleted, and a plugin you add cannot use a bundled
+plugin's name.
 
 ### Coming from 0.6.6 to 0.6.7
 
@@ -114,7 +137,7 @@ The manual route below does the same thing, if you would rather see it yourself.
 ### 1. Remove the program
 
 ```bash
-npm uninstall -g yodaman
+npm uninstall -g yodaman   # or, with Homebrew: brew uninstall yodaman
 ```
 
 For the desktop app, delete `YodaMan.app` (macOS) or the `.AppImage` (Linux),
@@ -123,7 +146,8 @@ or uninstall it from Windows Settings.
 This also removes any state an older version left inside the install
 directory: `config.json` and `yodaman.db` from before 0.5.9,
 `sessions.json` from before 0.6.4, and the disabled-plugins `config.json` in
-its `plugins` folder from before 0.6.7. From 0.6.4 every state file, chat sessions
+its `plugins` folder from before 0.6.7. Plugins you added before 0.6.8 are in that
+`plugins` folder too, so copy out any you want to keep. From 0.6.4 every state file, chat sessions
 included, lives in the data folder below; the first start copies an older
 install's `sessions.json` across.
 
@@ -131,7 +155,7 @@ install's `sessions.json` across.
 
 | Location | What it is |
 | --- | --- |
-| Your data folder (see [above](#where-your-settings-and-history-live-059-and-later)): `config.json`, `yodaman.db`, `sessions.json` and `plugins.json`, plus `audit-log.json`, `audit-log.jsonl`, `task-history.json` and `task-history.jsonl` if SQLite was ever unavailable | Your settings, workspace list, task history, audit log, chat history and disabled plugins. `yodaman uninstall` lists each one that exists. |
+| Your data folder (see [above](#where-your-settings-and-history-live-059-and-later)): `config.json`, `yodaman.db`, `sessions.json`, `plugins.json` and the `plugins` folder, plus `audit-log.json`, `audit-log.jsonl`, `task-history.json` and `task-history.jsonl` if SQLite was ever unavailable | Your settings, workspace list, task history, audit log, chat history, disabled plugins and the plugins you added. `yodaman uninstall` lists each one that exists. |
 | `~/.yodaman/logs` | Runtime logs. The whole `~/.yodaman` directory can go. |
 | `<workspace>/.yodaman-doc-chunks/` | Generated document chunks, left by versions before 0.5.8. |
 | `<workspace>/graphify-out/` | Graphify's knowledge graph and AST cache, one per indexed workspace. |
@@ -173,9 +197,10 @@ claude mcp remove yodaman
 
 ### What is *not* YodaMan's to delete
 
-**`openspec/`** in your workspace holds specs **you** wrote. YodaMan reads it and
-never generates it. Leave it alone unless you no longer want your own specs.
+**`openspec/`** in your workspace holds your specs. YodaMan writes there only when you
+ask it to: Initialize Project, Propose, Archive, and drafts you approved. `yodaman
+uninstall` never deletes it. Leave it alone unless you no longer want your specs.
 
-Your source code is untouched throughout. YodaMan only ever writes to the
-generated directories listed above, and to files you explicitly approved through
-the approval gate.
+Uninstalling leaves your source code alone. In a workspace, YodaMan writes on its own
+only to the generated directories listed above. Everything else it changed there, you
+asked for or approved.

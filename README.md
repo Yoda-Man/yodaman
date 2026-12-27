@@ -2,7 +2,7 @@
 
 **Local-first code intelligence that understands your workspace the way you do: what the code says, how it fits together, and what it was meant to do.**
 
-![Version](https://img.shields.io/badge/Version-0.6.7-gold) ![License](https://img.shields.io/badge/License-MIT-green) ![Node](https://img.shields.io/badge/Node-24%2B-339933) ![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-informational)
+![Version](https://img.shields.io/badge/Version-0.6.8-gold) ![License](https://img.shields.io/badge/License-MIT-green) ![Node](https://img.shields.io/badge/Node-24%2B-339933) ![Platforms](https://img.shields.io/badge/Platforms-macOS%20%7C%20Linux%20%7C%20Windows-informational)
 
 YodaMan combines three tools into one search and one agent:
 
@@ -10,7 +10,7 @@ YodaMan combines three tools into one search and one agent:
 - **Graphify** knows how the code is connected.
 - **OpenSpec** records what the code is supposed to do.
 
-Every search and every agent turn uses all three. Everything runs on your machine against a local model: no code is uploaded, no account, no API key.
+Every search uses all three, and every agent task starts from one. Everything runs on your machine against a local model: no code is uploaded, no account, no API key.
 
 ## Contents
 
@@ -192,7 +192,9 @@ shows where specs and code have drifted apart.
 extension and mobile companion all talk to the same local runtime.
 
 **Extend it.** Plugins are plain JavaScript. YodaMan ships with CodeTrooper,
-Droid-Sweep, Grand Inquisitor, Lightsaber, Graphify and Holocron VR. A plugin
+Droid-Sweep, Grand Inquisitor, Lightsaber, Graphify and Holocron VR. Plugins you
+add live in `plugins/` in your data folder, so upgrades keep them;
+`yodaman create-plugin <name>` starts one ([reference](plugins/README.md)). A plugin
 runs inside the runtime with full Node.js access, and its permissions are
 declarations, not a sandbox, so install only plugins you trust.
 
@@ -207,7 +209,7 @@ declarations, not a sandbox, so install only plugins you trust.
 | **Trace** | Why each search result ranked where it did |
 | **Impact** | Blast radius of a change, with spec awareness |
 | **Diagnostics** | OpenSpec install, version and project setup |
-| **Commands** | Propose, validate, archive and list, with console output |
+| **Commands** | Propose, validate, archive, list and draft specs, with console output |
 
 ## Choosing a model
 
@@ -215,29 +217,30 @@ declarations, not a sandbox, so install only plugins you trust.
 works on modest hardware, and gets genuinely better, not merely faster, when you
 give it more.
 
-**If you run a bigger model, raise the context window to match.** Ollama serves
-whatever `OLLAMA_CONTEXT_LENGTH` says; when it is unset it picks by available
-VRAM, often **4096 tokens regardless of what the model supports**. A 32B model
-served through a 4096-token window behaves like a 9B one.
+**If you run a bigger model, raise the context window to match.** YodaMan asks
+Ollama for the window `OLLAMA_CONTEXT_LENGTH` names, or **8192 tokens** when it is
+unset, whatever the model supports. Set it where YodaMan starts; when Ollama runs
+as a Homebrew service, YodaMan reads it from that service instead. A 32B model on an 8192-token window behaves
+like a 9B one.
 
 | Model | Set `OLLAMA_CONTEXT_LENGTH` | YodaMan then sends | What you get |
 |---|---|---|---|
-| `qwen3.5:9b` *(minimum)* | `8192` | ~10,000 chars | Works. Tool-calling is occasionally unreliable. |
-| `qwen2.5:14b` | `16384` | ~20,000 chars | Reliable tool-calling; the agent stops needing retries. |
-| `codestral:22b` | `32768` | ~40,000 chars | Holds context across multi-step tasks. **Recommended.** |
-| 32B-class, `deepseek-coder-v2` | `65536` to `131072` | ~80,000 to 120,000 chars | Whole files kept verbatim instead of clipped. |
+| `qwen3.5:9b` *(minimum)* | `8192` | ~17,000 chars | Works. Tool-calling is occasionally unreliable. |
+| `qwen2.5:14b` | `16384` | ~34,000 chars | Reliable tool-calling; the agent stops needing retries. |
+| `codestral:22b` | `32768` | ~69,000 chars | Holds context across multi-step tasks. **Recommended.** |
+| 32B-class, `deepseek-coder-v2` | `65536` to `131072` | ~120,000 chars | Whole files kept verbatim instead of clipped. |
 
-When the window is too small, the Dashboard says so. When Ollama runs as a
-Homebrew service it offers to set it for you (YodaMan writes the setting,
-restarts Ollama, and rolls back if the restart fails). Otherwise it tells you to
-set it by hand:
+Set it in the shell you start YodaMan from:
 
 ```bash
-export OLLAMA_CONTEXT_LENGTH=32768
+OLLAMA_CONTEXT_LENGTH=32768 yodaman
 ```
 
-The Health panel reports the window actually being served, not the one you
-asked for; those differ more often than you would expect.
+The Dashboard warns when the window is below 8192. If Ollama runs as a Homebrew
+service, the warning has a button that writes the setting, restarts Ollama, and
+rolls back if the restart fails.
+
+The Health panel reports the window YodaMan asks for on every call.
 
 **Context costs VRAM** whether or not a request uses it. On a GPU that cannot
 hold it, Ollama refuses to load the model or spills into system memory and slows
@@ -245,7 +248,7 @@ to a crawl; if that happens, step down one value. As a rough guide, 32768 is
 comfortable on 24GB for a 14B to 22B model; below 16GB, stay at 8192 to 16384.
 
 **Why YodaMan does not trust the model's advertised maximum.** A model may
-declare 262,144 tokens while Ollama serves it 4096. Overflowing the served
+declare 262,144 tokens while it is served 8192. Overflowing the served
 window is silent: the server drops text from the front, so the first thing lost
 is the system prompt carrying the tool instructions, and the model stops calling
 tools without any visible error. YodaMan always sizes its prompt to the window
@@ -270,8 +273,9 @@ it in **Settings**.
 
 ### Settings
 
-These live under `settings` in `config.json` and are editable in the app, from
-this computer only: a paired device cannot change them.
+These live under `settings` in `config.json`. Change them in the app or with
+`PUT /api/settings`, from this computer only: a paired device cannot change them.
+`allowedCommands` has no control in the app.
 **Every security setting defaults to the safe value.**
 
 | Setting | Default | Effect |
@@ -300,7 +304,7 @@ Any setting can be overridden by an environment variable named after it with a
 |----------|---------|---------|
 | `YODAMAN_PORT` | `3090` | HTTP and WebSocket port. `yodaman-mcp` and `npm run health:watch` follow it too. |
 | `YODAMAN_HOST` | `127.0.0.1` | Bind address. **Loopback by default.** Set `0.0.0.0` only to pair a phone on your LAN; the API then reaches every device on that network. |
-| `YODAMAN_DATA_DIR` | your data folder | Where `config.json`, `yodaman.db` and `sessions.json` live: `~/Library/Application Support/YodaMan` on macOS, `%APPDATA%\YodaMan` on Windows, `~/.config/YodaMan` on Linux. Outside the install, so upgrades keep them. |
+| `YODAMAN_DATA_DIR` | your data folder | Where `config.json`, `yodaman.db`, `sessions.json`, `plugins.json` and the plugins you add (`plugins/`) live: `~/Library/Application Support/YodaMan` on macOS, `%APPDATA%\YodaMan` on Windows, `~/.config/YodaMan` on Linux. Outside the install, so upgrades keep them. |
 | `YODAMAN_CONFIG_PATH` | `<data folder>/config.json` | Config file location. |
 | `YODAMAN_DB_PATH` | `<data folder>/yodaman.db` | SQLite database location. |
 | `YODAMAN_UPLOAD_ROOT` | `<OS temp>/yodaman-agent-uploads` | Where uploaded files are staged. |
@@ -310,14 +314,14 @@ Any setting can be overridden by an environment variable named after it with a
 | `YODAMAN_LOG_MAX_BYTES` | `5242880` | Rotate `runtime.log` at this size. |
 | `YODAMAN_LOG_MAX_FILES` | `3` | Rotated files to keep. |
 | `YODAMAN_AGENT_PROMPT_CHARS` | sized to the served context window | Sets the agent's prompt budget in characters instead (at most 120,000). |
-| `YODAMAN_CTX_ASK_TIMEOUT_MS` | `12000` | Timeout for `ctx ask` calls. |
-| `YODAMAN_GRAPHIFY_BIN` | found on `PATH`, or in `~/Library/Python` on macOS | Path to the Graphify binary. |
+| `YODAMAN_CTX_ASK_TIMEOUT_MS` | `120000` | How long `POST /api/ask` waits for the local model before it answers from the search results alone. |
+| `YODAMAN_GRAPHIFY_BIN` | found on `PATH` or in the usual install folders | Path to the Graphify binary. |
 | `YODAMAN_GRAPHIFY_TIMEOUT_MS` | `300000` | Graphify subprocess timeout. Raise it for very large workspaces. |
-| `YODAMAN_GRAPHIFY_OLLAMA_MODEL` | `qwen3:5b` | Model Graphify uses for enrichment. |
-| `YODAMAN_GRAPHIFY_FULL_EXTRACT` | | Set `true` to force a full re-extract instead of an incremental one. |
+| `YODAMAN_GRAPHIFY_OLLAMA_MODEL` | `qwen3:5b` | Ollama model Graphify uses when `YODAMAN_GRAPHIFY_FULL_EXTRACT` is on. |
+| `YODAMAN_GRAPHIFY_FULL_EXTRACT` | `false` | Set `true` to build graphs with full semantic extraction through Ollama instead of the update that needs no model. |
 | `YODAMAN_GRAPHIFY_VIZ_NODE_LIMIT` | `25000` | Largest graph rendered as an HTML visualisation. |
 | `YODAMAN_GRAPHIFY_RUNNING_STALE_MS` | twice the timeout plus 60 s | When a running Graphify job is treated as abandoned. |
-| `OLLAMA_HOST` | `127.0.0.1:11434` | Ollama's own variable. The search summary and the Ollama health checks use the server it names. |
+| `OLLAMA_HOST` | `127.0.0.1:11434` | Ollama's own variable. Every model call and Ollama health check uses the server it names. |
 
 Frontend build-time variables (Vite): `VITE_YODAMAN_API_BASE`,
 `VITE_YODAMAN_FETCH_TIMEOUT_MS`.
@@ -405,8 +409,8 @@ Please report vulnerabilities privately rather than in a public issue. See
 
 ## Upgrading and uninstalling
 
-[UPGRADING.md](UPGRADING.md) covers upgrades, including the two one-time steps
-from 0.5.x to 0.6.x, and how to remove YodaMan and everything it generates.
+[UPGRADING.md](UPGRADING.md) covers upgrades, including how to keep plugins
+you added before 0.6.8 and the two one-time steps from 0.5.x to 0.6.x, and how to remove YodaMan and everything it generates.
 
 ## License
 

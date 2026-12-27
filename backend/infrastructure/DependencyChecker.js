@@ -723,8 +723,8 @@ async function probeOllamaContext(model, configured, managed) {
         // Ollama unreachable or an older API — the caller reports it as unknown.
     }
 
-    // Unset means Ollama chose by VRAM, and the small tier is the common outcome.
-    const effective = configured || null;
+    // YodaMan names the window in every request, so this is what is served.
+    const effective = ollamaConfig.servedContextTokens({ configured });
     return {
         declared,
         configured,
@@ -734,10 +734,10 @@ async function probeOllamaContext(model, configured, managed) {
         small: effective === null || effective < SMALL_CONTEXT_THRESHOLD,
         advice: effective && effective >= SMALL_CONTEXT_THRESHOLD
             ? null
-            : `Ollama is serving a small context window${configured ? ` (${configured})` : ' (OLLAMA_CONTEXT_LENGTH is unset, so it is chosen by VRAM — often 4096)'}`
+            : `YodaMan is asking Ollama for a small context window (${effective} tokens)`
               + `${declared ? `, while this model supports ${declared.toLocaleString()}` : ''}. `
               + 'The agent prompt is trimmed to fit, which costs answer quality. '
-              + 'Raise it with OLLAMA_CONTEXT_LENGTH=32768 in the environment Ollama runs under, then restart Ollama.'
+              + (managed ? 'Raise it from the Dashboard, which restarts Ollama.' : 'Start YodaMan with OLLAMA_CONTEXT_LENGTH=32768 to raise it.')
     };
 }
 

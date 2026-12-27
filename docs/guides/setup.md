@@ -61,7 +61,7 @@ The backend runtime listens on `http://127.0.0.1:3090`. The development web UI l
 
 ## Configuration
 
-YodaMan stores workspace configuration in `config.json` in the user's data folder (`~/Library/Application Support/YodaMan` on macOS, `%APPDATA%\YodaMan` on Windows, `~/.config/YodaMan` on Linux), not in the project. It is created when you add a workspace or change a setting; `config.example.json` shows the shape.
+YodaMan stores workspace configuration in `config.json` in the user's data folder (`~/Library/Application Support/YodaMan` on macOS, `%APPDATA%\YodaMan` on Windows, `~/.config/YodaMan` on Linux), not in the project. It is created when you add a workspace or change a setting, or at the first start if Context Expert already has indexed projects, which are added as workspaces; `config.example.json` shows the shape.
 
 ```json
 {
@@ -74,7 +74,7 @@ YodaMan stores workspace configuration in `config.json` in the user's data folde
 - **watchedDirectories**: A list of absolute paths that YodaMan will monitor for changes.
 - **removedDirectories**: A local tombstone list for workspaces deleted from YodaMan so they are not re-added from stale index metadata.
 
-YodaMan 0.6.7 creates Graphify artifacts inside each workspace under `graphify-out/`. Reindexing a workspace updates both Context Expert and Graphify.
+YodaMan 0.6.8 creates Graphify artifacts inside each workspace under `graphify-out/`. Reindexing a workspace updates both Context Expert and Graphify.
 
 Check Graphify graph health across configured workspaces:
 
@@ -82,7 +82,7 @@ Check Graphify graph health across configured workspaces:
 yodaman doctor --graph
 ```
 
-Runtime state (`sessions.json`, and `audit-log.json(l)` and `task-history.json(l)` when SQLite cannot be opened) is written to the same data folder, never to the install folder.
+Runtime state (`yodaman.db`, `sessions.json`, `plugins.json`, the plugins you add in `plugins/`, and `audit-log.json(l)` and `task-history.json(l)` when SQLite cannot be opened) is written to the same data folder, never to the install folder.
 
 ## Verification
 
@@ -119,13 +119,13 @@ YODAMAN_ALLOW_AGENT_COMMANDS=true npm start
 Change the backend port:
 
 ```bash
-YODAMAN_PORT=4090 npm start
+YODAMAN_PORT=4090 yodaman
 ```
 
-Use an alternate API base from the web UI:
+The development web UI follows the same variable:
 
 ```bash
-VITE_YODAMAN_API_BASE=http://localhost:4090/api npm run dev
+YODAMAN_PORT=4090 npm start
 ```
 
 Point YodaMan at a Graphify executable outside `PATH`:
@@ -160,14 +160,15 @@ VITE_YODAMAN_FETCH_TIMEOUT_MS=45000 npm run dev
 
 ## Two settings worth getting right
 
-**The context window Ollama serves.** This is the highest-impact setting, and
-its default is usually wrong for this workload — unset, Ollama picks by VRAM and
-often serves 4,096 tokens no matter what the model supports. YodaMan scales what
-it sends to match, so a large model through a small window performs like a small
-one. See [Choosing a model](../../README.md#choosing-a-model).
+**The context window.** This is the highest-impact setting. YodaMan asks Ollama
+for 8192 tokens unless `OLLAMA_CONTEXT_LENGTH` says otherwise, and sizes what it
+sends to match, so a large model through a small window performs like a small
+one. Set it where YodaMan starts. If Ollama runs as a Homebrew service, set it on
+that service instead; see [Configuration](configuration.md#ollamas-context-window).
+For which value to use, see [Choosing a model](../../README.md#choosing-a-model).
 
 ```bash
-export OLLAMA_CONTEXT_LENGTH=32768
+OLLAMA_CONTEXT_LENGTH=32768 npm start
 ```
 
 **Lending the index to other agents.** If you use Cursor, Claude Code or Zed

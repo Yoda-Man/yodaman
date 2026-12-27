@@ -83,7 +83,7 @@ Each build SHALL record its state in `graphify-out/yodaman-build-status.json`: `
 - **WHEN** `YODAMAN_GRAPHIFY_BIN` names a file that does not exist, or the lookup falls back to a bare `graphify` that is not on PATH
 - **THEN** `status(path).available` is `false`
 
-#### Scenario: Status routes skip the scan
+#### Scenario: Status route
 - **WHEN** a client calls `GET /api/graphify/status?path=<workspace>`
 - **THEN** the response is `freshness(path, { scanSources: false })`, so `stale` is true only when no graph exists
 

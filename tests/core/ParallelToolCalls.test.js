@@ -195,4 +195,14 @@ describe('parallelism stops at the approval gate', () => {
     it('an unknown tool is gated, so a new tool cannot join a batch by default', () => {
         expect(requiresApproval('someBrandNewTool', {})).toBe(true);
     });
+
+    it.each([
+        ['spread over several lines', 'TOOL_CALL {\n  "name": "readFile",\n  "parameters": {\n    "filePath": "a.js"\n  }\n}'],
+        ['followed by prose', 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"a.js"}} I will read it.'],
+        ['with a trailing key after the parameters', 'TOOL_CALL {\n"name": "readFile", "parameters": {\n"filePath": "a.js"\n},\n"why": "}"\n}']
+    ])('parses a call %s', (_shape, response) => {
+        const { calls, malformed } = extractToolCalls(response);
+        expect(malformed).toEqual([]);
+        expect(calls.map(({ call }) => [call.name, call.parameters])).toEqual([['readFile', { filePath: 'a.js' }]]);
+    });
 });

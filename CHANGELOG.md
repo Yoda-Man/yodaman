@@ -2,6 +2,57 @@
 
 All notable changes to **YodaMan** will be documented in this file.
 
+## [0.6.8] - 2026-12-27
+
+A review of the agent, the interface, the tests and the docs against YodaMan's own promises. Every fault below was reproduced before it was fixed.
+
+**Before you upgrade:** plugins you added to 0.6.7 or older are inside the app, and the upgrade replaces them. Copy them out first, see [UPGRADING.md](UPGRADING.md). From 0.6.8 on they are kept.
+
+### Security
+- **Known advisories are patched**, including `ws` (the live board) and `cross-spawn`. `npm audit` is clean for development tools too, and every dependency is at its latest release.
+- **VS Code and the phone show what they ask you to approve.** For a command or plugin they asked "Approve write to null?". They now show the tool and its arguments.
+- **A plugin with the `network` permission now asks before it runs.** Approval listed the dangerous permissions and `network` was missing. It now lists the safe ones, so anything else pauses.
+- **A plugin cannot take the name of a built-in tool.** One called `writeFile` would have replaced the real one, with its own permissions deciding whether writes pause.
+- **The model can call only the tools it is offered**, not every internal function of the tool layer.
+
+### Fixed
+- **Plugins you add survive upgrades.** They were saved inside the app. They now live in `plugins/` in your data folder, for uploads and `yodaman create-plugin` alike.
+- **Stardust Archive works.** For a change with spec deltas the OpenSpec CLI asked a question nobody could answer, and the archive timed out after a minute.
+- **Workspaces never mix.** Switching workspace could show the previous one's chat, board or graph, and the chat was then saved under the new one.
+- **Clearing task history keeps tasks that are waiting for you.** Before, such a task hung for ever.
+- **Holocron VR stays disabled after a restart**, and a bundled plugin can no longer be deleted out of the app.
+- **Spec drift reports real drift.** It called files that exist, build output and even "Node.js" stale references, and counted tests and docs as undocumented modules.
+- **A saved answer shows its tool calls as done**, not "running…" for ever.
+- **The window fits at its smallest size.** Tabs were cut off, chat buttons overlapped and the page scrolled sideways.
+- **Ask still answers when Graphify fails**, and malformed JSON gets a 400 instead of being logged as a crash.
+- **Startup ignores folders that no longer exist** when Context Expert still lists them.
+- **The graph preview skips minified libraries**, whose one-letter names filled it, and "Graph stale" now shows when your code is newer than the graph.
+- **Copying an installer, archive or database into a workspace no longer re-indexes it.**
+- **"Blast Radius For This File" in VS Code uses the file you clicked**, not the one that is open.
+- **The advice for a small context window works**: start YodaMan with `OLLAMA_CONTEXT_LENGTH=32768`.
+- **`YODAMAN_PORT=4090 npm start` works** without a second variable.
+- **The agent now looks at the right code.** Each step asked Context Expert with the whole prompt, instructions included, so different questions retrieved the same irrelevant files, unranked and untagged. A task is now searched once, on the task itself, through Context Expert, Graphify ranking and OpenSpec tagging.
+- **The agent can read whole files.** On a default install it saw about 750 characters of any file. It now sees about 6,800 at a time, and reads on from a line number.
+- **An approved patch is written exactly as shown.** New code containing `$&` or `$$` was changed on the way to disk.
+- **Every approved change refreshes the workspace.** Only whole-file writes did; patches and commands left search and the graph out of date.
+- **Relative paths mean your workspace.** `package.json` could resolve to YodaMan's own file.
+- **Ask waits for your model.** It gave up after 12 seconds and returned raw snippets. The limit is now 120 seconds (`YODAMAN_CTX_ASK_TIMEOUT_MS`).
+- **Naming a plugin runs that plugin.** "Run lightsaber" could wander for ten steps. The model now gets the plugin's exact call and allowed values, reports a failure instead of hunting for a substitute, and never repeats a call that failed or that you rejected.
+- **Lightsaber says when a folder is not a Git repository** instead of returning empty results.
+- **A first start no longer re-indexes everything.** YodaMan adopted every project Context Expert already knew and indexed each one again, keeping the computer busy for minutes. It now only builds a missing graph.
+- **Release gates do not re-index your workspaces.** A gate runtime watched them and updated your real Context Expert index.
+- **Tool calls written over several lines, or followed by a sentence, now run.**
+
+### Added
+- **Disable and Enable buttons on the Plugins page.** `GET /api/plugins/disabled` lists what is off.
+
+### Changed
+- **The interface is tested by using it.** Tests in `tests/ui/` click through the real components, and `src/` has its own coverage floor.
+- **YodaMan sets the context window itself**: `OLLAMA_CONTEXT_LENGTH`, or 8192 tokens, on every call. Ollama's own default can be 4,096.
+- **A new release gate, `npm run test:agent`,** asks the real local model questions with known answers. Every earlier gate passed while the agent retrieved the wrong files.
+- **The coverage floor is what the tests really cover** (75% statements, was 62%), and `audit:prod` fails on moderate advisories.
+- **The docs are checked against the code** for routes, error codes, environment variables and links. `docs/api/api.md` lists every error code.
+
 ## [0.6.7] - 2026-11-21
 
 The first OpenSpec baseline of YodaMan (17 capabilities in `openspec/specs/`) and a full documentation audit found the defects below. Each fix has a regression test that fails without it, and each class of defect has a guard test in `tests/architecture/`, so the next one fails the release gate. From this release on, all work is driven from OpenSpec changes.

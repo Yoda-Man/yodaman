@@ -6,7 +6,7 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 ## Requirements
 
 ### Requirement: Release gate chain
-`npm run release:verify` SHALL run thirteen npm scripts in this order, joined with `&&`, and SHALL stop with a non-zero exit at the first one that fails: `version:check`, `build`, `lint`, `test`, `test:coverage`, `audit:prod`, `audit:vendored`, `test:tools`, `release:smoke`, `test:journeys`, `test:plugins`, `test:approval`, `test:packaged`.
+`npm run release:verify` SHALL run fourteen npm scripts in this order, joined with `&&`, and SHALL stop with a non-zero exit at the first one that fails: `version:check`, `build`, `lint`, `test`, `test:coverage`, `audit:prod`, `audit:vendored`, `test:tools`, `release:smoke`, `test:journeys`, `test:plugins`, `test:approval`, `test:agent`, `test:packaged`.
 
 #### Scenario: Every step passes
 - **WHEN** the maintainer runs `npm run release:verify` and each step exits 0
@@ -16,12 +16,16 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 #### Scenario: What each step runs
 - **WHEN** the chain runs
 - **THEN** `version:check` is `node scripts/bump-version.js --check`, `build` is `npm run vendor:sync && vite build`, `lint` is `eslint . --max-warnings 0` and `test` is `jest`
-- **AND** `test:coverage` is `jest --coverage --coverageReporters=text-summary`, `audit:prod` is `npm audit --omit=dev --audit-level=high` and `audit:vendored` is `node scripts/audit-vendored.js`
-- **AND** `test:tools`, `release:smoke`, `test:journeys`, `test:plugins`, `test:approval` and `test:packaged` run `scripts/tools-smoke.js`, `release-smoke.js`, `journey-smoke.js`, `plugin-smoke.js`, `approval-smoke.js` and `packaged-smoke.js`
+- **AND** `test:coverage` is `jest --coverage --coverageReporters=text-summary`, `audit:prod` is `npm audit --omit=dev --audit-level=moderate` and `audit:vendored` is `node scripts/audit-vendored.js`
+- **AND** `test:tools`, `release:smoke`, `test:journeys`, `test:plugins`, `test:approval`, `test:agent` and `test:packaged` run `scripts/tools-smoke.js`, `release-smoke.js`, `journey-smoke.js`, `plugin-smoke.js`, `approval-smoke.js`, `agent-eval.js` and `packaged-smoke.js`
 
 #### Scenario: Coverage floor
 - **WHEN** `test:coverage` runs
-- **THEN** Jest fails the step if global coverage of `backend/**/*.js` and `shared/**/*.js` falls below 62% statements, 51% branches, 58% functions or 63% lines
+- **THEN** Jest fails the step if global coverage of `backend/**/*.js` and `shared/**/*.js` falls below 75% statements, 65% branches, 72% functions or 78% lines
+
+#### Scenario: Agent answers are wrong
+- **WHEN** the real local model, asked the known-answer questions in `scripts/agent-eval.js` about this repository, gets any wrong
+- **THEN** `test:agent` prints what it answered and exits 1; it also fails, never skips, when this repository is not indexed
 
 #### Scenario: Lint warnings fail the gate
 - **WHEN** ESLint reports even one warning

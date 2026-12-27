@@ -47,12 +47,12 @@ async function waitForServer(timeoutMs = 30000) {
     return false;
 }
 
-function runProbe() {
+function runProbe(workDir) {
     const electronBinary = require('electron');
     const probePath = path.join(__dirname, 'helpers', 'renderProbe.js');
 
     return new Promise((resolve, reject) => {
-        const child = spawn(electronBinary, [probePath], {
+        const child = spawn(electronBinary, [`--user-data-dir=${path.join(workDir, 'electron')}`, probePath], {
             cwd: rootDir,
             env: { ...process.env, PROBE_URL: `${BASE_URL}/`, ELECTRON_DISABLE_SECURITY_WARNINGS: '1' },
             stdio: ['ignore', 'pipe', 'pipe']
@@ -90,7 +90,7 @@ maybeDescribe('desktop renders the dashboard', () => {
         workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-render-'));
         server = spawn(process.execPath, [path.join(rootDir, 'server.js')], {
             cwd: rootDir,
-            env: { ...process.env, NODE_ENV: 'production', YODAMAN_PORT: String(PORT), YODAMAN_DATA_DIR: path.join(workDir, 'data'), YODAMAN_LOG_DIR: path.join(workDir, 'logs') },
+            env: { ...process.env, NODE_ENV: 'production', YODAMAN_PORT: String(PORT), PATH: require('../helpers/brokenCtx')(workDir), YODAMAN_DATA_DIR: path.join(workDir, 'data'), YODAMAN_LOG_DIR: path.join(workDir, 'logs') },
             stdio: ['ignore', 'pipe', 'pipe']
         });
         serverUp = await waitForServer();
@@ -120,7 +120,7 @@ maybeDescribe('desktop renders the dashboard', () => {
     });
 
     test('React mounts into #root instead of leaving a black window', async () => {
-        const result = await runProbe();
+        const result = await runProbe(workDir);
 
         // Surface the renderer's own errors — a bare "0 children" tells you nothing.
         expect(result.consoleErrors.filter((entry) => /is not defined|ReferenceError|SyntaxError|TypeError/.test(entry)))
@@ -137,7 +137,7 @@ maybeDescribe('desktop renders the dashboard', () => {
     // card. An earlier version of this test reported the 0.4.2 boundary crash as
     // a healthy render for exactly that reason.
     test('the mounted UI is the app, not the error boundary', async () => {
-        const result = await runProbe();
+        const result = await runProbe(workDir);
 
         expect(result.errorBoundary).toBeNull();
         expect(result.ok).toBe(true);

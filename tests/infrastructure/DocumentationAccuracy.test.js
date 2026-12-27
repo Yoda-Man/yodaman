@@ -57,6 +57,59 @@ describe('Documentation accuracy', () => {
         expect(broken).toEqual([]);
     });
 
+    const sourceFiles = (...dirs) => execSync(`git ls-files --cached --others --exclude-standard ${dirs.join(' ')}`, { cwd: root, encoding: 'utf8' })
+        .split('\n').filter((file) => /\.(m?js|jsx|sh)$/.test(file) && fs.existsSync(path.join(root, file)));
+
+    test('api.md has an entry for every route, and none for a route that is gone', () => {
+        const found = new Set();
+        const walk = (router, prefix) => router.stack.forEach((layer) => {
+            if (layer.route) Object.keys(layer.route.methods).forEach((method) => found.add(`${method.toUpperCase()} ${prefix}${layer.route.path}`.replace(/\/$/, '')));
+        });
+        const mounts = { '': ['RestController', ...fs.readdirSync(path.join(root, 'backend/interfaces/routes')).map((f) => `routes/${f.replace('.js', '')}`)] };
+        mounts[''].forEach((file) => walk(require(path.join(root, 'backend/interfaces', file)), ''));
+        walk(require(path.join(root, 'backend/services/searchRouter')), '/search');
+        walk(require(path.join(root, 'backend/services/fileUploadService')).router, '/upload');
+        expect(found.size).toBeGreaterThan(70);
+
+        const documented = new Set([...read('docs/api/api.md').matchAll(/^###? `((?:GET|POST|PUT|DELETE) \/[^`?\s]*)/gm)].map((m) => m[1].replace('/api/', '/').replace(/\/$/, '')));
+        const text = read('docs/api/api.md');
+        expect([...found].filter((route) => !documented.has(route) && !text.includes(route.split(' ')[1]))).toEqual([]);
+        expect([...documented].filter((route) => !found.has(route))).toEqual([]);
+    });
+
+    test('api.md lists every error code the API can send', () => {
+        const codes = new Set();
+        for (const file of sourceFiles('backend/interfaces', 'backend/services', 'server.js')) {
+            for (const m of read(file).matchAll(/jsonError\([^;]*?'([a-z]+(?:_[a-z]+)+)'\)|\bcode: '([a-z]+(?:_[a-z]+)+)'/g)) codes.add(m[1] || m[2]);
+        }
+        expect(codes.size).toBeGreaterThan(60);
+        const table = read('docs/api/api.md').split('## Error codes')[1];
+        expect([...codes].filter((code) => !table.includes(`\`${code}\``))).toEqual([]);
+    });
+
+    test('every YODAMAN_ variable the code reads is documented, and the reverse', () => {
+        const names = (text) => text.match(/\bYODAMAN_[A-Z]+(?:_[A-Z]+)*\b/g) || [];
+        const code = sourceFiles('backend', 'bin', 'scripts', 'electron', 'src', 'shared', 'server.js', 'start.js').map(read).join('\n');
+        // Settings build their variable names from the setting key.
+        const settings = Object.keys(require('../../backend/infrastructure/SettingsProvider').getAll())
+            .map((key) => `YODAMAN_${key.replace(/([A-Z])/g, '_$1').toUpperCase()}`);
+        const read_ = new Set([...names(code), ...settings]);
+        const docs = currentDocs.filter((file) => /^(README|user_manual|docs\/)/.test(file)).map(read).join('\n');
+        const documented = new Set(names(docs));
+        expect([...read_].filter((name) => !documented.has(name))).toEqual([]);
+        expect([...documented].filter((name) => !read_.has(name))).toEqual([]);
+    });
+
+    test('no link in current docs points at a file that is gone', () => {
+        const broken = [];
+        for (const file of currentDocs) {
+            for (const [, target] of read(file).matchAll(/\]\((?!https?:|mailto:|#)([^)#\s]+)/g)) {
+                if (!fs.existsSync(path.resolve(root, path.dirname(file), decodeURIComponent(target)))) broken.push(`${file} → ${target}`);
+            }
+        }
+        expect(broken).toEqual([]);
+    });
+
     test('every npm script named in current docs exists in the right package', () => {
         const missing = [];
         const scriptRef = /npm run ([a-z][a-z0-9:-]*)/g;

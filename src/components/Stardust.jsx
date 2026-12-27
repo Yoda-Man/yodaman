@@ -347,6 +347,8 @@ export default function Stardust({ selectedProject }) {
 
                 {tab === 'drift' && (
                     <SpecDriftPanel
+                        // Keyed by workspace, like its siblings: a late answer for the last one is dropped.
+                        key={effectiveCwd}
                         projectRoot={effectiveCwd}
                         drift={pipeline.drift}
                         loading={pipelineLoading}
@@ -359,7 +361,7 @@ export default function Stardust({ selectedProject }) {
                     <ComposePanel
                         projectRoot={effectiveCwd}
                         // Remount on each handoff so the same file opened twice still composes.
-                        key={`compose-${focus.nonce}`}
+                        key={`compose-${effectiveCwd}-${focus.nonce}`}
                         focusFile={focus.file || ''}
                         onOpenFile={openFile}
                     />
@@ -376,6 +378,7 @@ export default function Stardust({ selectedProject }) {
 
                 {tab === 'trace' && (
                     <SearchTrace
+                        key={effectiveCwd}
                         projectRoot={effectiveCwd}
                         focusFile={focus.file}
                         onOpenFile={openFile}
@@ -411,7 +414,7 @@ export default function Stardust({ selectedProject }) {
                 )}
 
                 {tab === 'impact' && (
-                    <ImpactAnalysisTab projectRoot={effectiveCwd} />
+                    <ImpactAnalysisTab key={effectiveCwd} projectRoot={effectiveCwd} />
                 )}
             </div>
         </div>

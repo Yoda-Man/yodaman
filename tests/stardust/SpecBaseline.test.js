@@ -4,7 +4,7 @@
  * the engine's approval gate does that (tests/core/SpecDraftRoute.test.js).
  */
 jest.mock('../../backend/core/SearchPipeline', () => ({ search: jest.fn() }));
-jest.mock('../../backend/infrastructure/ContextEngine', () => ({ ask: jest.fn() }));
+jest.mock('../../backend/infrastructure/LocalModel', () => ({ ask: jest.fn() }));
 jest.mock('../../backend/infrastructure/GraphFacts', () => ({ load: jest.fn() }));
 jest.mock('../../backend/infrastructure/Logger', () => ({ info: jest.fn(), warn: jest.fn(), error: jest.fn() }));
 
@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const searchPipeline = require('../../backend/core/SearchPipeline');
-const contextEngine = require('../../backend/infrastructure/ContextEngine');
+const localModel = require('../../backend/infrastructure/LocalModel');
 const graphFacts = require('../../backend/infrastructure/GraphFacts');
 const { groupCapabilities, parseRequirements, draftSpecs } = require('../../backend/stardust/SpecBaseline');
 
@@ -128,7 +128,7 @@ describe('draftSpecs', () => {
         root = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-baseline-'));
         graphFacts.load.mockReturnValue(facts({ 'backend/core/Search.js': 3, 'src/ui/App.jsx': 1 }));
         searchPipeline.search.mockResolvedValue({ results: [{ filePath: 'backend/core/Search.js', content: 'function search() {}' }] });
-        contextEngine.ask.mockResolvedValue({ output: GOOD_ANSWER });
+        localModel.ask.mockResolvedValue({ output: GOOD_ANSWER });
     });
 
     afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -154,7 +154,7 @@ describe('draftSpecs', () => {
         await draftSpecs(root, { maxCapabilities: 1 });
         expect(searchPipeline.search).toHaveBeenCalledTimes(1);
         expect(searchPipeline.search).toHaveBeenCalledWith(expect.objectContaining({ project: root, mode: 'code', query: 'backend/core Search' }));
-        expect(contextEngine.ask).toHaveBeenCalledWith(expect.stringContaining('function search() {}'), expect.objectContaining({ project: root }));
+        expect(localModel.ask).toHaveBeenCalledWith(expect.stringContaining('function search() {}'));
     });
 
     test('never replaces a spec that already exists', async () => {
@@ -170,7 +170,7 @@ describe('draftSpecs', () => {
     });
 
     test('skips a capability the model could not describe', async () => {
-        contextEngine.ask.mockResolvedValue({ output: 'I am not sure what this code does.' });
+        localModel.ask.mockResolvedValue({ output: 'I am not sure what this code does.' });
         const result = await draftSpecs(root);
         expect(result.drafts).toEqual([]);
         expect(result.skipped.map(s => s.reason)).toEqual([

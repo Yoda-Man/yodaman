@@ -79,12 +79,12 @@ npm run release:verify
 ```
 
 This is the gate. It must exit 0. It chains, in order: the version-consistency
-check, the build, lint, the unit suites, the unit suites again with coverage, a
+check, the build, lint, the unit suites with coverage, a
 production dependency audit, the vendored-asset audit, the real-tools check
 (Context Expert, Graphify, OpenSpec and Ollama start, and Graphify builds a real
 graph), the release smoke test,
-the user-journey tests, the plugin smoke test, the approval smoke test, and the
-packaged smoke test.
+the user-journey tests, the plugin smoke test, the approval smoke test, the
+known-answer agent check, and the packaged smoke test.
 
 If it is red, the change is not ready — and "it fails on main too" is worth
 saying out loud in the PR rather than quietly working around.
@@ -96,7 +96,13 @@ Useful while iterating:
 | `npm test` | The unit suites |
 | `npm run lint` | ESLint over the repository (not `website/` or build output), including `bin/*.mjs` and the VS Code extension; no warnings allowed (`lint:fix` to autofix) |
 | `npm run test:approval` | The approval-gate smoke test |
-| `npm run test:coverage` | Coverage report |
+| `npm run test:agent` | Known-answer questions to the real agent |
+| `npm run test:coverage` | The unit suites with the coverage floor |
+
+Interface tests in `tests/ui/` mount the real React components on jsdom; the
+[Development Guide](docs/guides/Development-Guide.md#writing-tests) shows how to
+write one. `npm audit` must stay clean too: `overrides` in `package.json` moves
+development tools past known advisories.
 
 ## The testing standard
 

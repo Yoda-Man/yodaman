@@ -52,6 +52,8 @@ function normalizeMessages(items) {
     ...item,
     id: item.id || nextMessageId(),
     role: normalizeRole(item.role),
+    // The server keeps the raw events; shown as they are, each read "running…" for ever.
+    steps: item.steps?.some(step => step.type) ? item.steps.reduce(addStep, []) : item.steps,
     timestamp: item.timestamp ? new Date(item.timestamp) : new Date()
   }))
 }
@@ -448,6 +450,16 @@ function ImpactPanel({ impact, specImpact, filePath, onExpandCompose }) {
   )
 }
 
+/** The tool trail after one more runtime event: a start adds a line, its end completes it. */
+function addStep(steps = [], event) {
+  if (event.type === 'tool_start') return [...steps, { tool: event.tool, params: event.params, done: false }]
+  if (event.type !== 'tool_end') return steps
+  const index = steps.findLastIndex(step => step.tool === event.tool && !step.done)
+  const ended = { tool: event.tool, done: true, failed: Boolean(event.result?.error), error: event.result?.error }
+  // An approved call ends without a start, because the approval came in between.
+  return index < 0 ? [...steps, ended] : steps.with(index, { ...steps[index], ...ended })
+}
+
 /**
  * Compact trail of the tool calls behind an answer. Without this the UI sits
  * silent while the agent runs tools, which reads as a hang.
@@ -661,10 +673,14 @@ export default function AgentChatTab({ selectedProject }) {
     // Restore from localStorage first so the thread appears instantly, then
     // reconcile against server-side history.
     const saved = normalizeMessages(parseStoredJson(`yodaman:messages:${selectedProject.id}`, []))
-    if (saved.length > 0) setMessages(saved)
-    loadHistory()
+    // Always replaced, even by nothing: the last workspace's thread would
+    // otherwise stay on screen and be saved under this one.
+    setMessages(saved)
+    let current = true
+    loadHistory(() => current)
     loadGitContext()
     loadReadiness()
+    return () => { current = false }
   }, [selectedProject?.id, selectedProject?.path])
 
   // Persist the thread, but not on every streaming delta — serializing the
@@ -712,14 +728,14 @@ export default function AgentChatTab({ selectedProject }) {
     return () => window.clearTimeout(timer)
   }, [selectedProject?.path, voiceSettings.voiceInputEnabled, voiceSettings.hotwordDetectionEnabled, isSending])
 
-  async function loadHistory() {
+  async function loadHistory(isCurrent) {
     try {
       // The server keys history by the projectId agentTask sends: the path.
       const history = await api.getSessions(selectedProject.path)
       const restored = normalizeMessages(history)
-      if (restored.length > 0) setMessages(restored)
+      if (isCurrent() && restored.length > 0) setMessages(restored)
     } catch (err) {
-      setError(err.message)
+      if (isCurrent()) setError(err.message)
     }
   }
 
@@ -972,25 +988,13 @@ export default function AgentChatTab({ selectedProject }) {
           case 'tool_start':
             clearSlowTimer()
             patchMessage(assistantId, message => ({
-              steps: [...(message.steps || []), { tool: step.tool, params: step.params, done: false }]
+              steps: addStep(message.steps, step)
             }))
             return
 
           case 'tool_end':
             patchMessage(assistantId, message => {
-              const steps = [...(message.steps || [])]
-              for (let i = steps.length - 1; i >= 0; i -= 1) {
-                if (steps[i].tool === step.tool && !steps[i].done) {
-                  steps[i] = {
-                    ...steps[i],
-                    done: true,
-                    failed: Boolean(step.result?.error),
-                    error: step.result?.error
-                  }
-                  break
-                }
-              }
-              return { steps }
+              return { steps: addStep(message.steps, step) }
             })
             return
 
@@ -1011,17 +1015,17 @@ export default function AgentChatTab({ selectedProject }) {
             }))
             return
 
-          // The Context Expert CLI exited while streaming this step's answer, so
+          // The local model stopped while streaming this step's answer, so
           // whatever arrived is a fragment. Flagged as it happens rather than only
           // in the final answer, because on a multi-step task the truncated step is
           // usually the one that was about to call a tool.
           case 'response_truncated':
             patchMessage(assistantId, message => ({
               steps: [...(message.steps || []), {
-                tool: 'context expert',
+                tool: 'local model',
                 done: true,
                 failed: true,
-                error: `Answer truncated on step ${step.iteration}: ${step.message || 'the CLI exited mid-stream'}`
+                error: `Answer truncated on step ${step.iteration}: ${step.message || 'the model stopped mid-answer'}`
               }]
             }))
             return
@@ -1146,7 +1150,7 @@ export default function AgentChatTab({ selectedProject }) {
     <div className="grid h-full grid-cols-[minmax(0,7fr)_minmax(280px,3fr)] bg-[var(--bg-primary)] text-[var(--text-primary)]">
       <main className="flex min-w-0 min-h-0 flex-col border-r border-[var(--border-color)]">
         <header className="border-b border-[var(--border-color)] px-6 py-4">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
             <div className="min-w-0">
               <div className="flex items-center gap-3">
                 <div className="flex gap-1 rounded-lg border border-white/5 bg-slate-800/50 p-0.5">
@@ -1157,14 +1161,13 @@ export default function AgentChatTab({ selectedProject }) {
               </div>
               <p className="truncate text-xs text-[var(--text-secondary)]">{selectedProject.path}</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
               {holocronAvailable ? (
                 <button onClick={openProjectInVr} disabled={isOpeningVr} className="rounded-full border border-cyan-400/20 bg-cyan-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-cyan-200 hover:bg-cyan-400/20 disabled:cursor-wait disabled:opacity-60" title="Load workspace in Holocron VR">{isOpeningVr ? 'Checking VR…' : 'Load in VR'}</button>
               ) : null}
               <div className="flex items-center gap-1.5 rounded-full border border-indigo-400/20 bg-indigo-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-indigo-200"><Filter size={11} />Scoped to: {selectedProject.name}</div>
               <ReadinessBadge readiness={readiness} />
               <button onClick={clearConversation} disabled={isSending || !messages.length} className="rounded-full border border-rose-400/20 bg-rose-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-rose-200 hover:bg-rose-400/20 disabled:cursor-not-allowed disabled:opacity-40" title="Clear conversation">🗑 Clear</button>
-              <div className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-emerald-200">SSE Ready</div>
             </div>
           </div>
         </header>

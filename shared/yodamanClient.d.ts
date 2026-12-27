@@ -46,5 +46,6 @@ export interface YodaManClient {
 
 export const API_PATHS: Readonly<Record<string, string>>;
 export function createYodaManClient(runtimeUrl: string, options?: { pairingToken?: string }): YodaManClient;
+export function describeApproval(approval: unknown): { title: string; detail: string };
 export function readEventStream(response: Response, onEvent: (event: YodaManTaskEvent) => void | Promise<void>): Promise<void>;
 export function requestJson(runtimeUrl: string, path: string, options?: RequestInit & { pairingToken?: string }): Promise<unknown>;

@@ -108,10 +108,9 @@ class StardustWrapper {
             proc.stderr.on('data', (data) => { stderr += data.toString(); });
 
             // Optional stdin
-            if (stdin) {
-                proc.stdin.write(stdin);
-                proc.stdin.end();
-            }
+            // Always closed: a question nobody can answer must fail now, not at the timeout.
+            proc.stdin.on('error', () => { /* the CLI exited first; 'close' reports it */ });
+            proc.stdin.end(stdin);
 
             proc.on('error', (err) => {
                 // A process that could not start (missing binary, missing
@@ -250,18 +249,19 @@ class StardustWrapper {
      * @returns {Promise<{stdout: string, stderr: string, success: boolean}>}
      */
     async validate(itemName, { cwd } = {}) {
-        return this._runCommand(['validate', itemName], { cwd });
+        return this._runCommand(['validate', '--', itemName], { cwd });
     }
 
     /**
-     * Archive a completed change.
+     * Archive a completed change. `--yes`: the caller has already confirmed, and
+     * the CLI's own question about spec updates has nobody here to answer it.
      * @param {string} changeName
      * @param {object} [opts]
      * @param {string} [opts.cwd]
      * @returns {Promise<{stdout: string, stderr: string, success: boolean}>}
      */
     async archive(changeName, { cwd } = {}) {
-        return this._runCommand(['archive', changeName], { cwd });
+        return this._runCommand(['archive', '--yes', '--', changeName], { cwd });
     }
 
     /**

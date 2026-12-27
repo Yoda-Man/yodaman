@@ -42,6 +42,8 @@ const SMOKE_PORT = Number(process.env.YODAMAN_SMOKE_PORT) || 3097;
 const ADOPT_EXISTING = Boolean(process.env.YODAMAN_SMOKE_URL);
 const RUNTIME_URL = process.env.YODAMAN_SMOKE_URL || `http://127.0.0.1:${SMOKE_PORT}`;
 const EXPECTED_WEIGHTS = ['semantic', 'proximity', 'centrality', 'specCoverage'];
+// Your own edits during a run must not re-index your workspaces, or slow the model down.
+const NO_REINDEX = { YODAMAN_WATCH_DEBOUNCE_MS: String(24 * 60 * 60 * 1000) };
 const log = (msg) => process.stdout.write(`${msg}\n`);
 
 /**
@@ -271,7 +273,7 @@ async function main() {
         dataDir = smokeDataDir();
         child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server.js')], {
             stdio: 'ignore',
-            env: { ...process.env, YODAMAN_PORT: String(SMOKE_PORT), YODAMAN_DATA_DIR: dataDir }
+            env: { ...process.env, YODAMAN_PORT: String(SMOKE_PORT), YODAMAN_DATA_DIR: dataDir, ...NO_REINDEX }
         });
         if (!await waitForRuntime(45000)) {
             child.kill('SIGKILL');

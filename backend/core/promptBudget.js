@@ -12,13 +12,10 @@
  *
  * Two deliberate conservatisms, both load-bearing:
  *
- * 1. Only the CONFIGURED window is trusted, never the model's declared maximum.
- *    Ollama serves what OLLAMA_CONTEXT_LENGTH says, or picks by VRAM when it is
- *    unset — often 4096, whatever the model declares it could do. Sizing a
- *    prompt against the declared maximum is how prompts overflowed in 0.4.6:
- *    llama-server runs with --context-shift, which drops from the FRONT, so the
- *    system prompt carrying the tool instructions is what gets silently cut. The
- *    model then answers with citations and no tool call.
+ * 1. Only the window YodaMan ASKS FOR is trusted (LocalModel sends num_ctx), never
+ *    the model's declared maximum. What does not fit is dropped from the FRONT
+ *    without a word, and the front is the system prompt with the tool
+ *    instructions: the model then answers with no tool call.
  *
  * 2. The floors are the values used before this existed, so no configuration
  *    gets a smaller budget than it had. This can only spend more where more is
@@ -33,19 +30,16 @@
 const CHARS_PER_TOKEN = 3.5;
 
 /**
- * The share of the window YodaMan's own prompt may occupy. ctx prepends its
- * retrieved chunks on top of whatever we send, and the model still needs room
- * to answer, so the majority of the window is deliberately left alone.
+ * The share of the window YodaMan's prompt may occupy. The prompt is all the
+ * model is sent, so what is left is for the answer and for token estimates that
+ * run low on dense code.
  */
-const PROMPT_SHARE = 0.35;
+const PROMPT_SHARE = 0.6;
 
 /** Today's flat budget, kept as the floor so nothing regresses. */
 const MIN_PROMPT_CHARS = 9000;
 
-/**
- * ContextEngine rejects a single invocation above this, so a budget beyond it
- * would only produce a thrown request.
- */
+/** Past this a local model takes minutes to read the prompt on every step. */
 const MAX_PROMPT_CHARS = 120000;
 
 /** Per-tool-result clip. The floor is the value used before this existed. */

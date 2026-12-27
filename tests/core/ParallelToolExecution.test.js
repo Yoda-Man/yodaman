@@ -13,7 +13,7 @@
  *     that the first version of the fix still dropped the tail of a mixed
  *     batch silently, which is the original defect in different clothes.
  */
-jest.mock('../../backend/infrastructure/ContextEngine', () => ({
+jest.mock('../../backend/infrastructure/LocalModel', () => ({
     execute: jest.fn(),
     ask: jest.fn(),
     projectName: jest.fn(async (p) => p)
@@ -35,7 +35,7 @@ jest.mock('../../backend/infrastructure/GraphifyService', () => ({
     readReport: jest.fn(() => '')
 }));
 
-const contextEngine = require('../../backend/infrastructure/ContextEngine');
+const localModel = require('../../backend/infrastructure/LocalModel');
 const toolBox = require('../../backend/infrastructure/ToolBox');
 const agentEngine = require('../../backend/core/AgentReasoningEngine');
 
@@ -54,8 +54,8 @@ describe('several tool calls in one turn', () => {
         agentEngine.pendingApprovals.clear();
         agentEngine.tasks.clear();
         agentEngine.cancelledTasks.clear();
-        contextEngine.ask.mockReset();
-        contextEngine.execute.mockReset();
+        localModel.ask.mockReset();
+        localModel.execute.mockReset();
         toolBox.callTool.mockReset();
         toolBox.getFileContent.mockReset();
         toolBox.getFileContent.mockResolvedValue('old content');
@@ -65,7 +65,7 @@ describe('several tool calls in one turn', () => {
     test('all three reads execute in ONE iteration', async () => {
         // The regression, at the engine level. Before the fix this called
         // callTool once and burned three iterations re-asking.
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({
                 output: [
                     call('readFile', { filePath: 'a.js' }),
@@ -82,14 +82,14 @@ describe('several tool calls in one turn', () => {
         expect(result).toBe('Done.');
         expect(toolBox.callTool).toHaveBeenCalledTimes(3);
         // Two model calls total: one that emitted the batch, one that answered.
-        expect(contextEngine.ask).toHaveBeenCalledTimes(2);
+        expect(localModel.ask).toHaveBeenCalledTimes(2);
     });
 
     test('results are recorded in CALL order even when they finish out of order', async () => {
         // The slowest read is requested first. Completion order would put it
         // last; call order must put it first. ConversationBuffer appends, so
         // getting this wrong reorders the transcript between runs.
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({
                 output: [
                     call('readFile', { filePath: 'slow.js' }),
@@ -116,7 +116,7 @@ describe('several tool calls in one turn', () => {
     });
 
     test('one failing read does not discard the others', async () => {
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({
                 output: [
                     call('readFile', { filePath: 'ok.js' }),
@@ -145,7 +145,7 @@ describe('a batch containing a write is never parallelised', () => {
         agentEngine.pendingApprovals.clear();
         agentEngine.tasks.clear();
         agentEngine.cancelledTasks.clear();
-        contextEngine.ask.mockReset();
+        localModel.ask.mockReset();
         toolBox.callTool.mockReset();
         toolBox.getFileContent.mockReset();
         toolBox.getFileContent.mockResolvedValue('old content');
@@ -153,7 +153,7 @@ describe('a batch containing a write is never parallelised', () => {
     });
 
     test('raises exactly ONE approval, and writes nothing before it', async () => {
-        contextEngine.ask.mockResolvedValue({
+        localModel.ask.mockResolvedValue({
             output: [
                 call('readFile', { filePath: 'a.js' }),
                 call('writeFile', { filePath: 'b.js', content: 'new' }),
@@ -184,7 +184,7 @@ describe('a batch containing a write is never parallelised', () => {
     test('a lone write still reaches the approval gate', async () => {
         // The gate itself is unchanged by this work; assert it still fires so a
         // regression here cannot hide behind the new batching code.
-        contextEngine.ask.mockResolvedValue({
+        localModel.ask.mockResolvedValue({
             output: call('writeFile', { filePath: 'b.js', content: 'new' })
         });
 

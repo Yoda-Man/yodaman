@@ -4,11 +4,9 @@
  *
  * It never retrieves on its own. `ctx ask` would, which bypasses the
  * pipeline's cleaning, Graphify ranking and OpenSpec tags; here the model
- * sees exactly the hits the user sees. It uses the model Context Expert is
- * configured with, so there is no second model setting to keep in step.
+ * sees exactly the hits the user sees.
  */
-const contextEngine = require('../infrastructure/ContextEngine');
-const { ollamaUrl } = require('../infrastructure/OllamaConfig');
+const { chat, localModel } = require('../infrastructure/LocalModel');
 const { hitPath, hitLine, hitText } = require('../../shared/searchHits');
 
 const MAX_HITS = 8;
@@ -31,20 +29,6 @@ function buildPrompt(query, results) {
         return `[${i + 1}] ${hitPath(hit) || 'unknown file'}${line ? `:${line}` : ''}${specs}\n${hitText(hit).slice(0, MAX_SNIPPET_CHARS)}`;
     });
     return `Question: ${query}\n\nSearch results:\n\n${sources.join('\n\n')}`;
-}
-
-let modelPromise = null;
-/** The model Context Expert answers with, read once from `ctx status`. */
-function localModel() {
-    modelPromise ??= contextEngine.executeJson(['status']).then((status) => {
-        if (status?.llm?.provider !== 'ollama' || !status.llm.model) {
-            throw new Error(`Context Expert is not set up with a local Ollama model (found ${status?.llm?.provider || 'none'}).`);
-        }
-        return status.llm.model;
-    });
-    // A failed lookup is retried next time rather than remembered.
-    modelPromise.catch(() => { modelPromise = null; });
-    return modelPromise;
 }
 
 // Finished summaries, keyed by model and the exact prompt: the same results
@@ -77,46 +61,23 @@ async function* summarize({ query, results, signal, fetchImpl = fetch }) {
         return;
     }
 
-    const response = await fetchImpl(`${ollamaUrl()}/api/chat`, {
-        method: 'POST',
+    const reply = chat({
         signal,
-        body: JSON.stringify({
-            model,
-            stream: true,
-            // Thinking models (qwen3) otherwise reason at length before the first word.
-            think: false,
-            options: { temperature: 0.2 },
-            messages: [
-                { role: 'system', content: INSTRUCTIONS },
-                { role: 'user', content: prompt }
-            ]
-        })
+        fetchImpl,
+        messages: [
+            { role: 'system', content: INSTRUCTIONS },
+            { role: 'user', content: prompt }
+        ]
     });
-    if (!response.ok) throw new Error(`Local model ${model} answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
-
-    // Ollama streams one JSON object per line; a network chunk can end mid-line.
-    const decoder = new TextDecoder();
-    let buffer = '';
     let written = '';
-    let finished = false;
-    for await (const chunk of response.body) {
-        buffer += decoder.decode(chunk, { stream: true });
-        let end;
-        while ((end = buffer.indexOf('\n')) >= 0) {
-            const line = buffer.slice(0, end).trim();
-            buffer = buffer.slice(end + 1);
-            if (!line) continue;
-            const message = JSON.parse(line);
-            if (message.error) throw new Error(message.error);
-            if (message.message?.content) {
-                written += message.message.content;
-                yield message.message.content;
-            }
-            if (message.done) finished = true;
-        }
+    let step = await reply.next();
+    while (!step.done) {
+        written += step.value;
+        yield step.value;
+        step = await reply.next();
     }
     // Only a summary the model said it finished is kept, never a cut-off one.
-    if (finished && written) remember(key, written);
+    if (step.value.finished && written) remember(key, written);
 }
 
-module.exports = { summarize, buildPrompt, localModel, MAX_HITS, CACHE_SIZE };
+module.exports = { summarize, buildPrompt, MAX_HITS, CACHE_SIZE };

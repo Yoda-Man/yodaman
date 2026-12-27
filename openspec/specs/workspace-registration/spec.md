@@ -229,11 +229,12 @@ The system SHALL watch every registered workspace with chokidar (depth 3, initia
 - **THEN** the active `ctx index` process is killed, running ctx processes get SIGTERM, and all watchers and timers are closed
 
 ### Requirement: Startup sync
-At startup the server SHALL watch each directory in `config.json` whether or not ctx works, then read `ctx list --json`, add, watch and queue every ctx project not removed or already watched, and save the config when it changed. A failure MUST be logged as `startup_sync_failed` and not stop the server. An unreadable `config.json` MUST NOT be overwritten.
+At startup the server SHALL watch each directory in `config.json` whether or not ctx works, then read `ctx list --json`, add and watch every ctx project not removed or already watched, and save the config when it changed. A failure MUST be logged as `startup_sync_failed` and not stop the server. An unreadable `config.json` MUST NOT be overwritten.
 
 #### Scenario: New ctx project found
 - **WHEN** ctx lists `/w/other`, which is neither watched nor removed
-- **THEN** it is added and saved, `config_synced_from_ctx` is logged, and it is queued for indexing and a Graphify update
+- **THEN** it is added and saved, `config_synced_from_ctx` is logged, and it is not indexed again
+- **AND** a Graphify graph is built if it has none, one project at a time
 
 #### Scenario: Counts for health
 - **WHEN** the sync finishes

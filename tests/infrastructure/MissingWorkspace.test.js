@@ -44,10 +44,10 @@ describe('the agent', () => {
     beforeEach(() => jest.resetModules());
 
     test('stops before spending a single step, and says why', async () => {
-        jest.doMock('../../backend/infrastructure/ContextEngine', () => ({ ask: jest.fn(), execute: jest.fn(), projectName: jest.fn() }));
+        jest.doMock('../../backend/infrastructure/LocalModel', () => ({ ask: jest.fn() }));
         jest.doMock('../../backend/infrastructure/ToolBox', () => ({ callTool: jest.fn(), getToolDefinitions: () => '', getBriefToolDefinitions: () => '' }));
         jest.doMock('../../backend/core/SearchPipeline', () => ({ search: jest.fn() }));
-        const contextEngine = require('../../backend/infrastructure/ContextEngine');
+        const localModel = require('../../backend/infrastructure/LocalModel');
         const pipeline = require('../../backend/core/SearchPipeline');
         const agent = require('../../backend/core/AgentReasoningEngine');
 
@@ -56,7 +56,7 @@ describe('the agent', () => {
             expect(answer).toMatch(/was not found/);
             expect(answer).not.toMatch(/maximum number of steps/);
         }
-        expect(contextEngine.ask).not.toHaveBeenCalled();
+        expect(localModel.ask).not.toHaveBeenCalled();
         expect(pipeline.search).not.toHaveBeenCalled();
     });
 });

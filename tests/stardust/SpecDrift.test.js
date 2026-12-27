@@ -186,6 +186,24 @@ describe('SpecDrift', () => {
             expect(specDrift.formatDrift(report)).not.toContain('openspec init');
         });
 
+        test('what exists, is built, or names no file is not stale; what is gone still is', () => {
+            const root = workspace({ 'a.md': 'Uses `index.html`, `public/page.html`, `page.html`, `dist/index.html`, `.d.ts`, `cursor/1.2`, `Node.js`, `src/new.js` and `src/gone.js`, `old.js`.' });
+            for (const file of ['public/page.html', 'src/new.js']) {
+                fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+                fs.writeFileSync(path.join(root, file), '');
+            }
+            const report = specDrift.detectDrift(root, { facts: fakeFacts(['server.js']) });
+            expect(report.staleReferences.map((s) => s.reference)).toEqual(['src/gone.js', 'old.js']);
+        });
+
+        test('prose, tests and minified libraries are not undocumented modules', () => {
+            const files = ['src/hub.js', 'docs/a.md', 'tests/helpers/x.js', 'public/lib.min.js'];
+            const report = specDrift.detectDrift(workspace({}), {
+                facts: fakeFacts(files, Object.fromEntries(files.map((f) => [f, ['p.js', 'q.js']])))
+            });
+            expect(report.undocumented.map((u) => u.file)).toEqual(['src/hub.js']);
+        });
+
         test('explains a missing graph without throwing', () => {
             const root = workspace({ 'a.md': '# A' });
             // No facts supplied and no real graph on disk for a temp dir.

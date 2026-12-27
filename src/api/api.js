@@ -141,6 +141,14 @@ export const api = {
         return request(`${API_BASE}/plugins`);
     },
 
+    async getDisabledPlugins() {
+        return request(`${API_BASE}/plugins/disabled`);
+    },
+
+    async setPluginEnabled(name, enabled) {
+        return request(`${API_BASE}/plugins/${encodeURIComponent(name)}/${enabled ? 'enable' : 'disable'}`, jsonOptions('POST', {}));
+    },
+
     async openPlugin(name, project, diagnostics = {}) {
         return request(`${API_BASE}/plugins/${encodeURIComponent(name)}/open`, jsonOptions('POST', { project, diagnostics }));
     },

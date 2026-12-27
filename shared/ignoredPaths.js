@@ -60,6 +60,16 @@ const IGNORED_DIRECTORIES = [
 ];
 
 /**
+ * Files no search tool can read: installers, archives, databases, logs and
+ * editor swap files. A change to one must not re-index the workspace; copying
+ * a release build into a folder did, once per file.
+ */
+const IGNORED_FILE = /(?:^\.DS_Store|~|\.(?:dmg|pkg|zip|tar|t?gz|bz2|xz|7z|rar|exe|msi|appimage|deb|rpm|asar|blockmap|vsix|iso|dll|dylib|so|o|a|class|jar|pyc|wasm|db|sqlite3?|db-(?:wal|shm|journal)|sqlite3?-(?:wal|shm|journal)|log|tmp|swp|swo))$/i;
+
+/** A minified library: its symbols are one-letter names that mean nothing on a map. */
+const MINIFIED = /\.min\.(?:js|mjs|cjs|css)$/i;
+
+/**
  * True when any path segment names an ignored directory.
  * @param {string} relativePath - Path relative to the workspace root.
  */
@@ -68,4 +78,4 @@ function isIgnoredPath(relativePath) {
     return relativePath.split(/[\\/]/).some((segment) => IGNORED_DIRECTORIES.includes(segment));
 }
 
-module.exports = { IGNORED_DIRECTORIES, isIgnoredPath };
+module.exports = { IGNORED_DIRECTORIES, IGNORED_FILE, MINIFIED, isIgnoredPath };

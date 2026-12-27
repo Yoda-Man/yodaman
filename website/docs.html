@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>YodaMan Docs | The three-tool pillar, Stardust, and the runtime API</title>
     <meta name="description"
-      content="How YodaMan composes Context Expert, Graphify, and OpenSpec into every answer, plus the Stardust dashboard, security model, mobile pairing, and runtime API reference." />
+      content="How YodaMan combines Context Expert, Graphify, and OpenSpec, plus the Stardust dashboard, security model, mobile pairing, and runtime API reference." />
     <link rel="icon" href="./assets/favicon.png" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -37,8 +37,8 @@
 
       <section id="pillar" class="doc-section">
         <h2>The Three-Tool Pillar</h2>
-        <p>Three tools are mandatory, and YodaMan never consults one without the others. This is the architecture, not
-          a feature list.</p>
+        <p>YodaMan needs all three tools and combines them. If one is missing, it still starts and tells you what is
+          affected.</p>
         <ul>
           <li><strong>Context Expert: meaning.</strong> Semantic search and LLM reasoning over your indexed
             workspace. Powers search, the agent finding files, and RAG retrieval.</li>
@@ -48,7 +48,7 @@
             coverage, drift detection, and the propose/validate/archive workflow.</li>
         </ul>
         <p>Search ranks by all three: <code>semantic × 0.50 + proximity × 0.20 + centrality × 0.15 + specCoverage ×
-          0.15</code>. The agent receives a Stardust Brief every turn carrying graph state, spec awareness, and
+          0.15</code>. Each agent task starts with a Stardust Brief: graph state, spec awareness, and
           per-file impact. Planning follows Propose &rarr; Validate &rarr; Archive with drift checking.</p>
       </section>
 
@@ -57,22 +57,22 @@
         <p>Stardust is where the three tools become visible as one system. Eight tabs, backed by a WebSocket feed that
           watches <code>openspec/</code> for changes.</p>
         <ul>
-          <li><strong>Board</strong>: real-time OpenSpec change board with task progress, validation health, and
-            a side-by-side spec diff grouped by ADDED/MODIFIED/REMOVED/RENAMED.</li>
-          <li><strong>Drift</strong>: current workspace state compared against active specs, with severity
-            badges and a one-click reindex.</li>
+          <li><strong>Board</strong>: live OpenSpec change board with task progress, validation status, an activity
+            feed, and a side-by-side spec diff grouped by ADDED/MODIFIED/REMOVED/RENAMED.</li>
+          <li><strong>Drift</strong>: specs compared with the knowledge graph. It lists stale references and undocumented modules,
+            with a minimum-dependents filter and a Recheck button.</li>
           <li><strong>Compose</strong>: which specs describe one file, its
-            structural position, and how Context Expert ranks it.</li>
-          <li><strong>Trust</strong>: per-tool health plus the overall WorkspaceReadiness verdict, with a live
-            activity feed.</li>
+            structural position, and the files Context Expert finds closest in meaning.</li>
+          <li><strong>Trust</strong>: per-tool health, the overall readiness verdict, drift counts, and runtime
+            checks.</li>
           <li><strong>Trace</strong>: why each search result ranked where it did, showing all four signals and
             their weights per result.</li>
-          <li><strong>Diagnostics</strong>: index freshness, graph state, OpenSpec CLI status, plugin health,
-            and workspace connectivity in one status grid.</li>
-          <li><strong>Commands</strong>: every tool execution with sanitized parameters, timing, exit codes, and
-            result summaries.</li>
+          <li><strong>Diagnostics</strong>: whether OpenSpec is installed and set up in the workspace, a readiness
+            checklist, and detail for each tool.</li>
+          <li><strong>Commands</strong>: run OpenSpec from the browser: Propose, Validate, Archive, List Changes, List
+            Specs, and Draft Specs, with the output in a console.</li>
           <li><strong>Impact</strong>: blast radius for any file at a configurable hop depth of 1 to 4, with
-            dependents, spec breakdown, risk verdict, and per-file test coverage.</li>
+            a risk verdict, dependents, specs, test coverage, and related files.</li>
         </ul>
       </section>
 
@@ -81,7 +81,7 @@
         <p>One shared local runtime serves the web UI, desktop app, VS Code extension, mobile companion, and CLI.</p>
         <ul>
           <li>The runtime owns agent execution, tools, indexing, sessions, plugins, audit, and safety policy.</li>
-          <li>Graphify builds the knowledge graph locally, using Ollama for enrichment, and feeds graph-aware answers,
+          <li>Graphify builds the knowledge graph locally, without a model unless you turn on full extraction, and feeds graph-aware answers,
             impact analysis, and architecture maps.</li>
           <li>Clients own UX: editor actions, desktop control, and mobile approvals.</li>
           <li>REST plus SSE for task event streams, and a WebSocket for the live Stardust feed.</li>
@@ -93,10 +93,10 @@
         <p>The runtime hardens local agent tools by default.</p>
         <ul>
           <li>File and command paths resolve against configured workspace roots before anything runs.</li>
-          <li>Shell operators (<code>; &amp; | ` $ &gt; &lt;</code>) are rejected outright: one command at a
+          <li>Agent commands are off by default. When allowed, shell operators (<code>; &amp; | ` $ &gt; &lt;</code>) are rejected outright: one command at a
             time. Executables must be bare names drawn from an allowlist, not paths.</li>
-          <li>Every file write pauses for a structured approval showing the diff, the files that depend on it, and
-            whether any test covers the change.</li>
+          <li>Every action that changes something pauses for approval. File edits show the diff, the files that depend
+            on them, and whether any test covers the change.</li>
           <li>Tool calls are recorded with status, duration, sanitized parameters, and result summaries.</li>
           <li>Pairing-token enforcement for non-local clients, plus a cross-site request policy on the runtime.</li>
         </ul>
@@ -104,11 +104,15 @@
 
       <section id="mobile-linking" class="doc-section">
         <h2>Mobile Linking</h2>
-        <p>The phone must connect to the host machine's LAN address, not <code>127.0.0.1</code>.</p>
+        <p>The phone must connect to the host machine's LAN address, not <code>127.0.0.1</code>.
+          Start YodaMan so your network can reach it:</p>
+        <pre><code>YODAMAN_HOST=0.0.0.0 yodaman</code></pre>
+        <p>Then create a pairing link on the same computer:</p>
         <pre><code>curl -X POST http://127.0.0.1:3090/api/pairing \
   -H "Content-Type: application/json" \
   -d '{"runtimeUrl":"http://YOUR-LAN-IP:3090"}'</code></pre>
-        <p>Paste the returned <code>yodaman://pair</code> deep link into the mobile app and tap Use Pairing Link.</p>
+        <p>Paste the returned <code>yodaman://pair</code> deep link into the mobile app and tap Use pairing link. Tokens last 24 hours and end when
+          the runtime restarts.</p>
       </section>
 
       <section id="downloads-info" class="doc-section">
@@ -129,9 +133,9 @@
         <p>Runtime endpoints are mounted under <code>/api</code>. The most useful ones:</p>
         <p><strong>Agent</strong></p>
         <ul>
-          <li><code>POST /api/agent/task</code>: start a task</li>
+          <li><code>POST /api/agent/task</code>: start a task; the response is an SSE event stream</li>
           <li><code>GET /api/agent/tasks</code>: list tasks</li>
-          <li><code>GET /api/agent/tasks/:taskId/events</code>: SSE event stream</li>
+          <li><code>GET /api/agent/tasks/:taskId/events</code>: a task's recorded events, as JSON</li>
           <li><code>GET /api/agent/pending-approvals</code>: approvals awaiting a decision</li>
           <li><code>POST /api/agent/approve</code>: approve or reject</li>
           <li><code>POST /api/agent/cancel</code>: cancel a running task</li>
@@ -142,7 +146,7 @@
           <li><code>GET /api/graphify/status</code>: graph state</li>
           <li><code>GET /api/graphify/map</code>: architecture map</li>
           <li><code>POST /api/graphify/affected</code>: blast radius for a file</li>
-          <li><code>POST /api/graphify/explain</code>: explain a node or relationship</li>
+          <li><code>POST /api/graphify/explain</code>: explain a node</li>
         </ul>
         <p><strong>Stardust</strong></p>
         <ul>
@@ -150,8 +154,8 @@
           <li><code>GET /api/stardust/drift</code>: drift report</li>
           <li><code>GET /api/stardust/compose</code>: cross-tool view of one file</li>
           <li><code>GET /api/stardust/deltas/:name</code>: spec diff for a change</li>
-          <li><code>PUT /api/stardust/validation/:name</code>: validate a change</li>
-          <li><code>GET /api/stardust/diagnose</code>: runtime diagnostics</li>
+          <li><code>PUT /api/stardust/validation/:name</code>: record a change's validation result</li>
+          <li><code>GET /api/stardust/diagnose</code>: OpenSpec diagnostics</li>
           <li><code>WS /api/stardust/live</code>: live dashboard feed</li>
         </ul>
         <p><strong>Runtime</strong></p>
@@ -170,7 +174,7 @@
         <p>Use the desktop app when you want the full control center, the VS Code extension when you are actively
           coding, and mobile when you only need oversight away from the keyboard.</p>
         <ul>
-          <li>Desktop: manage projects, plugins, indexing, sessions, model settings, runtime health, and approvals.</li>
+          <li>Desktop: manage projects, plugins, indexing, sessions, runtime health, and approvals.</li>
           <li>VS Code: ask workspace questions, run coding tasks, review diffs, and keep streamed tool events beside
             your editor.</li>
           <li>Mobile: monitor tasks, search projects, ask workspace questions, and approve or reject pending changes.</li>
@@ -180,7 +184,7 @@
 
     <footer>
       <span>YodaMan</span>
-      <span>Local-first workspace intelligence. Context Expert + Graphify + OpenSpec, in every answer.</span>
+      <span>Local-first workspace intelligence. Built on Context Expert, Graphify, and OpenSpec.</span>
     </footer>
 
     <script>

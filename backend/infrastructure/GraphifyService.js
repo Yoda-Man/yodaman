@@ -3,7 +3,7 @@ const path = require('path');
 const os = require('os');
 const { execFile } = require('child_process');
 const logger = require('./Logger');
-const { IGNORED_DIRECTORIES } = require('../../shared/ignoredPaths');
+const { IGNORED_DIRECTORIES, MINIFIED } = require('../../shared/ignoredPaths');
 const { workspaceFileExists } = require('../../shared/workspaceFiles');
 const dependencyChecker = require('./DependencyChecker');
 
@@ -393,6 +393,12 @@ function withoutMissingFiles(graph, projectPath) {
     const ids = new Set(nodes.map((node) => node.id));
     const links = (graph.links || []).filter((link) => ids.has(link.source) && ids.has(link.target));
     return { graph: { ...graph, nodes, links }, missing: graph.nodes.length - nodes.length };
+}
+
+function withoutMinifiedFiles(graph) {
+    const nodes = (graph.nodes || []).filter((node) => !MINIFIED.test(node.source_file || ''));
+    const ids = new Set(nodes.map((node) => node.id));
+    return { ...graph, nodes, links: (graph.links || []).filter((link) => ids.has(link.source) && ids.has(link.target)) };
 }
 
 function selectMapNodes(graph, max, rank) {
@@ -922,7 +928,8 @@ module.exports = {
      * A read must never write, and never block on a build.
      */
     async map(projectPath, { limit = 80, rank = 'order' } = {}) {
-        const { graph, missing } = withoutMissingFiles(this.readGraph(projectPath), projectPath);
+        const { graph: live, missing } = withoutMissingFiles(this.readGraph(projectPath), projectPath);
+        const graph = withoutMinifiedFiles(live);
         const max = Math.min(Math.max(Number(limit) || 80, 1), MAX_MAP_NODES);
         const nodes = selectMapNodes(graph, max, rank).map(node => ({
             id: node.id,

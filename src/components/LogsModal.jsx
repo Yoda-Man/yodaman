@@ -93,7 +93,7 @@ export default function LogsModal({ onClose }) {
                             <Trash2 size={16} />
                             <span>Clear</span>
                         </button>
-                        <button onClick={onClose} className="p-2 hover:bg-white/5 rounded-xl transition-all group border border-transparent hover:border-white/10">
+                        <button aria-label="Close" onClick={onClose} className="p-2 hover:bg-white/5 rounded-xl transition-all group border border-transparent hover:border-white/10">
                             <X size={20} className="text-slate-500 group-hover:text-white" />
                         </button>
                     </div>

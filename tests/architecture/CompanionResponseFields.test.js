@@ -182,13 +182,13 @@ describe('companion clients read the fields the runtime sends', () => {
     test('the extension confirms an approval in plain English', async () => {
         await coreSurface.showPendingApprovals({
             getClient: () => ({
-                pendingApprovals: async () => [{ taskId: 't1', task: 'edit', approval: { params: { filePath: 'src/router.js' } } }],
+                pendingApprovals: async () => [{ taskId: 't1', task: 'edit', approval: { tool: 'writeFile', params: { filePath: 'src/router.js' } } }],
                 approve: async () => ({})
             }),
             ensureRuntimeAvailable: async () => true,
             output
         });
-        expect(mockMessages).toContain('YodaMan: approved src/router.js.');
+        expect(mockMessages).toContain('YodaMan: approved writeFile on src/router.js.');
     });
 });
 
@@ -245,5 +245,42 @@ describe('a Stardust request for an unregistered workspace', () => {
     test('extension runtime diagnostics prints the message', async () => {
         await coreSurface.runtimeDiagnostics(deps());
         expect(output.lines.join('\n')).toMatch(/openspec diagnose unavailable: .*Add this folder to YodaMan first/);
+    });
+});
+
+describe('an approval shows what is being approved', () => {
+    const { describeApproval } = require('../../shared/yodamanClient');
+    const pending = { tool: 'executeCommand', params: { filePath: null, arguments: { command: 'npm test', cwd: '/w' } } };
+
+    test('a command shows its arguments, a file edit its file, never null', () => {
+        expect(describeApproval(pending)).toEqual({ title: 'executeCommand', detail: 'command: npm test\ncwd: /w' });
+        expect(describeApproval({ tool: 'writeFile', params: { filePath: '/w/a.js' } })).toEqual({ title: 'writeFile on /w/a.js', detail: '' });
+        expect(describeApproval(undefined).title).toBe('change');
+    });
+
+    test('the extension puts them in the dialog the user answers', async () => {
+        const asked = [];
+        const original = vscode.window.showWarningMessage;
+        vscode.window.showWarningMessage = async (message, options) => { asked.push([message, options.detail]); return 'Reject'; };
+        const approve = jest.fn();
+        try {
+            await coreSurface.showPendingApprovals({
+                getClient: () => ({ pendingApprovals: async () => [{ taskId: 't1', task: 'x', approval: pending }], approve }),
+                ensureRuntimeAvailable: async () => true,
+                output: { appendLine() {}, show() {} }
+            });
+        } finally { vscode.window.showWarningMessage = original; }
+        expect(asked).toEqual([['Approve YodaMan executeCommand?', 'command: npm test\ncwd: /w']]);
+        expect(approve).toHaveBeenCalledWith('t1', false);
+    });
+
+    test('blast radius is for the file picked in the explorer, not the open one', async () => {
+        vscode.window.activeTextEditor = { document: { uri: { fsPath: '/w/open.js' } } };
+        const stardustCompose = jest.fn().mockResolvedValue({});
+        await coreSurface.impactForActiveFile({
+            getClient: () => ({ stardustCompose }), getWorkspaceProjectId: () => '/w',
+            ensureRuntimeAvailable: async () => true, output: { appendLine() {}, show() {} }
+        }, { fsPath: '/w/src/picked.js' });
+        expect(stardustCompose).toHaveBeenCalledWith('/w', 'src/picked.js', 2);
     });
 });

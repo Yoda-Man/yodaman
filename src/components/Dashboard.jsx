@@ -417,7 +417,7 @@ export default function Dashboard() {
                                     ) : null}
                                     {contextWindow.small && !contextWindow.managed ? (
                                         <span className="block text-[9px] text-slate-400 mt-1 leading-snug">
-                                            Set OLLAMA_CONTEXT_LENGTH=32768 where Ollama runs, then restart it.
+                                            Start YodaMan with OLLAMA_CONTEXT_LENGTH=32768 to raise it.
                                         </span>
                                     ) : null}
                                     {contextWindow.small && contextWindow.managed ? (

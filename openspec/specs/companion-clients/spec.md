@@ -1,7 +1,7 @@
 # Companion Clients Specification
 
 ## Purpose
-Companion clients reach the local YodaMan runtime over its HTTP API from outside the desktop window. This capability covers the shared client and protocol in `shared/yodamanClient.js` and `shared/yodamanProtocol.js` (with their `.d.ts` files), the VS Code extension in `extensions/vscode-yodaman` (`package.json`, `extensions/vscode-yodaman/src/extension.js`, `extensions/vscode-yodaman/src/coreSurface.js`, `copy-shared.js`), the Expo mobile companion in `apps/mobile` (`App.js`, `components.js`, `app.json`, `apps/mobile/src/api/yodamanClient.js`), and how these clients authenticate with a pairing token.
+Companion clients reach the local YodaMan runtime over its HTTP API from outside the desktop window. This capability covers the shared client and protocol in `shared/yodamanClient.js` and `shared/yodamanProtocol.js` (with their `.d.ts` files), the VS Code extension in `extensions/vscode-yodaman` (`package.json`, `extensions/vscode-yodaman/src/extension.js`, `extensions/vscode-yodaman/src/coreSurface.js`, `copy-shared.js`), the Expo mobile companion in `apps/mobile` (`App.js`, `components.js`, `app.json`, `theme.js`, `apps/mobile/src/stardustView.js`, `apps/mobile/src/api/yodamanClient.js`), and how these clients authenticate with a pairing token.
 
 ## Requirements
 
@@ -64,8 +64,8 @@ The client's Stardust methods SHALL be GET requests only and SHALL send the work
 - **THEN** they request `/api/stardust/drift?projectRoot=<root>&minDependents=2` and `/api/stardust/compose?projectRoot=<root>&file=<file>&depth=2&limit=5`
 
 #### Scenario: Context file list
-- **WHEN** `stardustContext(root, ['a.js', 'b.js'])` is called
-- **THEN** it requests `/api/stardust/context` with `projectRoot` and `files=a.js,b.js`
+- **WHEN** `stardustContext(root, ['<a>', '<b>'])` is called
+- **THEN** it requests `/api/stardust/context` with `projectRoot` and `files=<a>,<b>`
 
 #### Scenario: No root
 - **WHEN** `stardustBoard()` or `stardustDiagnose()` is called with no root

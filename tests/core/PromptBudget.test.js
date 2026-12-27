@@ -61,9 +61,7 @@ describe('prompt budget', () => {
     });
 
     describe('stays inside what the server can hold', () => {
-        it('never exceeds the single-invocation limit ContextEngine enforces', () => {
-            // ContextEngine throws above MAX_PROMPT_CHARS, so a larger budget
-            // would only produce a rejected request.
+        it('never exceeds the cap a local model can read in reasonable time', () => {
             for (const window of [131072, 262144, 1000000, Number.MAX_SAFE_INTEGER]) {
                 expect(promptBudgetFor(window).maxPromptChars).toBeLessThanOrEqual(MAX_PROMPT_CHARS);
             }
@@ -73,12 +71,11 @@ describe('prompt budget', () => {
             expect(promptBudgetFor(1000000).maxEntryChars).toBeLessThanOrEqual(MAX_ENTRY_CHARS);
         });
 
-        it('leaves most of the window for retrieved chunks and the answer', () => {
-            // ctx prepends its chunks on top of whatever we send. Claiming the
-            // whole window for our own prompt is what overflows it.
+        it('leaves room in the window for the answer', () => {
+            // What does not fit is dropped from the front: the tool instructions.
             const window = 32768;
             const charsInWindow = window * 3.5;
-            expect(promptBudgetFor(window).maxPromptChars).toBeLessThan(charsInWindow * 0.5);
+            expect(promptBudgetFor(window).maxPromptChars).toBeLessThan(charsInWindow * 0.7);
         });
 
         it('keeps a single tool result from filling the prompt on its own', () => {
@@ -126,10 +123,10 @@ describe('the README\'s documented figures are true', () => {
 
     /** [window the user sets, the approximate figure the README promises] */
     const DOCUMENTED = [
-        [8192, 10000],
-        [16384, 20000],
-        [32768, 40000],
-        [65536, 80000],
+        [8192, 17000],
+        [16384, 34000],
+        [32768, 69000],
+        [65536, 120000],
         [131072, 120000]
     ];
 

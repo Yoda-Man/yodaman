@@ -26,6 +26,8 @@ const path = require('path');
 const RELEASE_DIR = path.resolve(__dirname, '..', 'release');
 const PORT = Number(process.env.YODAMAN_PACKAGED_SMOKE_PORT || 3097);
 const BOOT_TIMEOUT_MS = 60000;
+// Your own edits during a run must not re-index your workspaces, or slow the model down.
+const NO_REINDEX = { YODAMAN_WATCH_DEBOUNCE_MS: String(24 * 60 * 60 * 1000) };
 const log = (msg) => process.stdout.write(`${msg}\n`);
 
 /** server.js inside whichever unpacked bundle this platform produced. */
@@ -64,7 +66,7 @@ async function main() {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yodaman-packaged-smoke-'));
     const child = spawn(process.execPath, [serverPath], {
         cwd: appRoot,
-        env: { ...process.env, YODAMAN_PORT: String(PORT), YODAMAN_DATA_DIR: dataDir },
+        env: { ...process.env, YODAMAN_PORT: String(PORT), YODAMAN_DATA_DIR: dataDir, ...NO_REINDEX },
         stdio: ['ignore', 'pipe', 'pipe']
     });
 

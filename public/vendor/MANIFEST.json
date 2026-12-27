@@ -4,9 +4,9 @@
     {
       "file": "vis-network.min.js",
       "source": "node_modules/vis-network/standalone/umd/vis-network.min.js",
-      "version": "10.1.4",
-      "bytes": 653617,
-      "sha256": "d3c173d3c0485a1d8746bf5711c045e6db9c90e85fc6cd45f2cb6b41feeb56c8"
+      "version": "10.3.18",
+      "bytes": 645097,
+      "sha256": "541481206d65fcfb6a70519e55fd756c9dd511bad87d14051f95c582939fc7f9"
     },
     {
       "file": "vis-network.LICENSE.txt",

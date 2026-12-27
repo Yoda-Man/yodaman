@@ -38,4 +38,13 @@ describe('plugins reached by "Run <name>"', () => {
     test('a plugin that needs an action is not routed directly', () => {
         expect(agentEngine.resolveDirectPluginCall('Run lightsaber')).toBeNull();
     });
+
+    test('a task that names such a plugin carries the exact call to make', () => {
+        const hint = agentEngine.namedPluginHint('Run lightsaber on this workspace');
+        expect(hint).toContain('lightsaber is one of your tools');
+        expect(hint).toContain('action: analyze | find-hotspots | find-todos | test-coverage | coupling | report');
+        expect(agentEngine.namedPluginHint('explain the login flow')).toBe('');
+        // And the tool list itself names the values.
+        expect(toolBox.getBriefToolDefinitions()).toContain('action: string (one of analyze, find-hotspots');
+    });
 });

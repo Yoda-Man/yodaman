@@ -69,7 +69,7 @@ describe('AgentChatTab component contract', () => {
         expect(text).toContain('Scoped to: {selectedProject.name}');
         expect(text).toContain('searchRequest={searchRequest}');
         expect(text).toContain('normalizeMessages');
-        expect(text).toContain('if (restored.length > 0) setMessages(restored)');
+        expect(text).toContain('if (isCurrent() && restored.length > 0) setMessages(restored)');
     });
 
     test('handles every event type the agent engine can emit', () => {

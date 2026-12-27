@@ -21,8 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const graphFacts = require('../infrastructure/GraphFacts');
 const { isTestFile } = require('../infrastructure/ImpactAnalyzer');
-const contextEngine = require('../infrastructure/ContextEngine');
-const { stripCliNoise } = require('../infrastructure/CliOutput');
+const localModel = require('../infrastructure/LocalModel');
 const searchPipeline = require('../core/SearchPipeline');
 const { hitPath, hitText } = require('../../shared/searchHits');
 const specDrift = require('./SpecDrift');
@@ -108,7 +107,7 @@ function buildPrompt(group, excerpts) {
  * A block is kept only when it states a SHALL/MUST and has a scenario — the two
  * things `openspec validate` checks. Anything after a higher-level heading or
  * a code section is cut, so stray output cannot land inside the spec. A block
- * the model was cut off in (ctx's request timeout) fails the check and is dropped.
+ * the model was cut off in fails the check and is dropped.
  */
 function parseRequirements(text) {
     return String(text || '').split(/^###\s+Requirement:\s*/m).slice(1)
@@ -171,8 +170,8 @@ async function draftSpecs(projectRoot, { maxCapabilities = 6 } = {}) {
                 .map(hit => `--- ${hitPath(hit)}\n${hitText(hit).slice(0, EXCERPT_CHARS)}`)
                 .join('\n');
 
-            const raw = await contextEngine.ask(buildPrompt(group, excerpts), { project: projectRoot, topK: 2 });
-            const requirements = parseRequirements(stripCliNoise(raw?.output));
+            const raw = await localModel.ask(buildPrompt(group, excerpts));
+            const requirements = parseRequirements(raw?.output);
             if (requirements.length === 0) {
                 skipped.push({ capability: group.capability, reason: 'the local model returned no usable requirements' });
                 continue;

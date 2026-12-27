@@ -34,6 +34,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { createYodaManClient } from './src/api/yodamanClient';
 import { driftRows, testCoverage } from './src/stardustView';
 import { hitPath } from '../../shared/searchHits';
+import { describeApproval } from '../../shared/yodamanClient';
 import { colors, fonts, radius, readout, statusColor } from './theme';
 import {
   EmptyState,
@@ -266,8 +267,8 @@ export default function App() {
 
   function decideApproval(taskId, approved, label) {
     Alert.alert(
-      approved ? 'Approve write?' : 'Reject write?',
-      `${approved ? 'Approving' : 'Rejecting'} the proposed change to ${label}.`,
+      approved ? 'Approve?' : 'Reject?',
+      label,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -787,21 +788,22 @@ function ApprovalsTab({ approvals, busy, onDecide, onLoad }) {
   return (
     <Section
       title="Approval gate"
-      hint="Every write the agent proposes stops here. Review the blast radius before deciding."
+      hint="Every action that can change something stops here. Review the blast radius before deciding."
     >
       <PrimaryButton busy={busy} disabled={busy} label="Refresh pending" onPress={onLoad} />
       {approvals.length === 0 ? (
         <EmptyState text="No pending approvals." />
       ) : (
         approvals.map((item) => {
-          const label = item.approval?.params?.filePath || item.taskId;
+          const { title: label, detail } = describeApproval(item.approval);
           const impact = item.approval?.impact;
           const coverage = testCoverage(impact);
           return (
             <HudFrame key={item.taskId} tone={colors.imperial}>
               <Text style={styles.itemTitle} numberOfLines={2}>{label}</Text>
               <Text style={styles.itemMeta} numberOfLines={3}>{item.task}</Text>
-              {impact ? (
+              {detail ? <Mono>{detail}</Mono> : null}
+              {impact?.available ? (
                 <>
                   <KeyValue label="Dependents" value={impact.impactedCount ?? '—'} />
                   <KeyValue

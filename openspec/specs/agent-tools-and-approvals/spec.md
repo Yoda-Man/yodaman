@@ -6,7 +6,7 @@ The agent acts on a workspace only through the tools in `backend/infrastructure/
 ## Requirements
 
 ### Requirement: Tool dispatch
-`callTool(name, parameters)` SHALL run a loaded plugin of that name first, after checking its permissions, then a ToolBox method of that name, and otherwise MUST throw `Tool not found: <name>`. Every call, successful or not, SHALL be recorded in the audit log.
+`callTool(name, parameters)` SHALL run a loaded plugin of that name first, after checking its permissions, then a tool the model is offered (`TOOL_SCHEMA`, plus `specInit`), and otherwise MUST throw `Tool not found: <name>`. Every call, successful or not, SHALL be recorded in the audit log.
 
 #### Scenario: Successful call
 - **WHEN** the agent calls `readFile`
@@ -33,7 +33,7 @@ The agent acts on a workspace only through the tools in `backend/infrastructure/
 - **THEN** `getBriefToolDefinitions()` lists every built-in and plugin tool as `name(params)` on one comma-separated line, with no descriptions
 
 ### Requirement: Read-only tools and gated tools
-A built-in tool SHALL run without asking only when it is on `READ_ONLY_TOOLS`; every other built-in name MUST require approval, so a new tool is gated until declared safe. A plugin with a non-empty permission list SHALL require approval when any permission is in `MUTATING_PERMISSIONS`.
+A built-in tool SHALL run without asking only when it is on `READ_ONLY_TOOLS`; every other built-in name MUST require approval, so a new tool is gated until declared safe. A plugin with a non-empty permission list SHALL run without asking only when every permission is on `SAFE_PERMISSIONS`; any other permission MUST pause.
 
 #### Scenario: Read-only list
 - **WHEN** `requiresApproval` is asked about `readFile`, `listFiles`, `searchCode`, `searchCodeFilesystem`, `impactOf`, `graphifyQuery`, `graphifyExplain`, `graphifyPath`, `graphifyAffected`, `specDrift`, `specDraft` or `specValidate`
@@ -45,7 +45,7 @@ A built-in tool SHALL run without asking only when it is on `READ_ONLY_TOOLS`; e
 
 #### Scenario: Plugins
 - **WHEN** a plugin declares `write`, `unrestricted`, `command`, `audit:write`, `agent:invoke`, `task:create` or `filesystem:write`
-- **THEN** its calls need approval, while a plugin declaring only `read`, `search` or `network` runs without asking
+- **THEN** its calls need approval, while a plugin declaring only `read` or `search` runs without asking, and one declaring `network` pauses
 - **AND** permissions are compared by exact membership, never by substring
 
 ### Requirement: Workspace sandbox
@@ -64,7 +64,7 @@ Every path a tool touches SHALL resolve inside an allowed root: the runtime's wo
 - **THEN** containment is checked on the nearest existing parent with the missing tail appended
 
 ### Requirement: File tools
-`readFile` SHALL return `{ content }`. `writeFile` SHALL create missing parent folders and replace the whole file. `applyPatch` SHALL replace `oldText` with `newText` only when `oldText` occurs exactly once.
+`readFile` SHALL return `{ content }`, or the lines from `startLine` to `endLine` with `{ content, startLine, totalLines }`. `writeFile` SHALL create missing parent folders and replace the whole file. `applyPatch` SHALL replace `oldText` with `newText` only when `oldText` occurs exactly once, and MUST write `newText` exactly as given.
 
 #### Scenario: Missing file
 - **WHEN** `readFile` or `applyPatch` names a file that does not exist
@@ -140,6 +140,10 @@ The agent SHALL reach OpenSpec through `specDrift`, `specDraft`, `specPropose`, 
 ### Requirement: Plugin permissions
 A plugin's permissions SHALL be lower-cased, de-duplicated and checked against a closed allowlist on load and before every call. A plugin that declares no permissions MUST be treated as `unrestricted`, and an unrestricted plugin MUST NOT run unless the `allowUnrestrictedPlugins` setting is on.
 
+#### Scenario: Name of a built-in
+- **WHEN** a plugin is named after a built-in tool, such as `writeFile`
+- **THEN** it is refused with `Plugin name writeFile is taken by a built-in tool`
+
 #### Scenario: Unsupported permission
 - **WHEN** a plugin declares a permission outside the allowlist
 - **THEN** it is refused with `Plugin <name> declares unsupported permissions: <list>`
@@ -199,7 +203,7 @@ When a workspace is selected and the call names a file, the gate SHALL attach th
 - **THEN** `specImpact` is `{ available: true, specCount, mentionedIn }`, and without a workspace it is `{ available: false, reason: "no projectId" }`
 
 #### Scenario: Spec references match whole path segments
-- **WHEN** one spec cites `logger.js` and another `src/my-app/auditlogger.js`, and the gated call edits `src/my-app/auditlogger.js` in the workspace
+- **WHEN** one spec cites `<log>.js` and another `src/<app>/audit<log>.js`, and the gated call edits `src/<app>/audit<log>.js` in the workspace
 - **THEN** `mentionedIn` lists only the second: a reference names a file when the two are equal or one ends with `/` followed by the other
 
 ### Requirement: Approval decision

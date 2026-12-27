@@ -27,7 +27,7 @@ Use absolute paths. The API validates submitted paths and normalizes them before
 
 ### `settings`
 
-Settings can be changed in the app, or through `PUT /api/settings`, only from this computer: a device holding a pairing token cannot change them. Each setting can also be overridden by an environment variable named after it (`allowPluginUploads` → `YODAMAN_ALLOW_PLUGIN_UPLOADS`). An environment value wins over `config.json`; `true`/`false` become booleans and `allowedCommands` takes a comma-separated list.
+Settings can be changed in the app, or through `PUT /api/settings`, only from this computer: a device holding a pairing token cannot change them. `allowedCommands` has no control in the app; use the API, `config.json` or its environment variable. Each setting can also be overridden by an environment variable named after it (`allowPluginUploads` → `YODAMAN_ALLOW_PLUGIN_UPLOADS`). An environment value wins over `config.json`; `true`/`false` become booleans and `allowedCommands` takes a comma-separated list.
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -35,8 +35,8 @@ Settings can be changed in the app, or through `PUT /api/settings`, only from th
 | `allowUnrestrictedPlugins` | `false` | Allows plugins that declare unrestricted permissions. Keep disabled for normal use. |
 | `allowPluginUploads` | `false` | Enables plugin uploads. Keep disabled except during trusted local support sessions. |
 | `allowAgentCommands` | `false` | Enables agent shell command execution. Keep disabled except during trusted local support sessions. |
-| `allowSelfHealInstall` | `false` | Lets **Repair** on the Dashboard run the npm and pip installs for Context Expert, Graphify and OpenSpec (never Ollama, never sudo), from this computer only. |
-| `allowedCommands` | `[]` | Extra executable names the agent may run, on top of the built-in allowlist. Bare names only. |
+| `allowSelfHealInstall` | `false` | (`YODAMAN_ALLOW_SELF_HEAL_INSTALL`) Lets **Repair** on the Dashboard run the npm and pip installs for Context Expert, Graphify and OpenSpec (never Ollama, never sudo), from this computer only. |
+| `allowedCommands` | `[]` | (`YODAMAN_ALLOWED_COMMANDS`, comma-separated) Extra executable names the agent may run, on top of the built-in allowlist. Bare names only. |
 | `editorCommand` | `""` | How files open from search results and chat links. Empty or `system` uses the OS default app for the file type; an app bundle path opens that app; anything else is a command template such as `idea --line {line} {file}`. |
 
 ## Environment variables
@@ -45,14 +45,14 @@ Settings can be changed in the app, or through `PUT /api/settings`, only from th
 | --- | --- | --- |
 | `YODAMAN_PORT` | `3090` | Express runtime port. |
 | `YODAMAN_HOST` | `127.0.0.1` | Address the runtime binds. Set `0.0.0.0` only to let paired mobile or LAN clients reach it. |
-| `YODAMAN_DATA_DIR` | per-OS data folder | Moves the data folder (`config.json`, `yodaman.db`). |
+| `YODAMAN_DATA_DIR` | per-OS data folder | Moves the data folder: `config.json`, `yodaman.db`, `sessions.json`, `plugins.json`, and `plugins/` with the plugins you add. |
 | `YODAMAN_CONFIG_PATH` | `<data folder>/config.json` | Points at a single config file. |
 | `YODAMAN_DB_PATH` | `<data folder>/yodaman.db` | Points at a single database file. |
 | `YODAMAN_LOG_TO_FILE` | `true` (off under Jest) | Writes `runtime.log`. |
 | `YODAMAN_LOG_DIR` | `~/.yodaman/logs` | Folder for `runtime.log`. |
 | `YODAMAN_LOG_MAX_BYTES` / `YODAMAN_LOG_MAX_FILES` | `5242880` / `3` | Log rotation size and number of rotated files kept. |
 | `YODAMAN_UPLOAD_ROOT` | `<os tmpdir>/yodaman-agent-uploads` | Where files attached to agent tasks are stored. |
-| `YODAMAN_CTX_ASK_TIMEOUT_MS` | `12000` | Timeout for the `ctx ask` call behind `POST /api/ask` before it falls back. |
+| `YODAMAN_CTX_ASK_TIMEOUT_MS` | `120000` | How long `POST /api/ask` waits for the local model before it answers from the search results alone. |
 | `YODAMAN_AGENT_PROMPT_CHARS` | sized to the served context window | Sets the agent's prompt budget in characters instead (at most 120,000). |
 | `YODAMAN_WATCH_DEBOUNCE_MS` | `1500` | Debounce window for filesystem watcher reindex queueing. |
 | `YODAMAN_GRAPHIFY_BIN` | auto-detected | Graphify executable path. Without it YodaMan searches `PATH` and the user Python bin directories, then falls back to `graphify`. Set it when `graphifyy` is installed somewhere else. |
@@ -65,44 +65,40 @@ Settings can be changed in the app, or through `PUT /api/settings`, only from th
 | `VITE_YODAMAN_FETCH_TIMEOUT_MS` | `30000` | Browser fetch timeout in milliseconds. |
 | `YODAMAN_URL` | `http://127.0.0.1:$YODAMAN_PORT` | Where the `yodaman-mcp` server looks for the runtime. Set it only if the runtime is not on the default port. |
 | `YODAMAN_MCP_TIMEOUT` | `120000` | Milliseconds before an MCP tool call gives up. Semantic search on a very large workspace can take tens of seconds. |
-| `OLLAMA_HOST` | `127.0.0.1:11434` | Ollama's own variable. The search summary and the Ollama health and context-window checks use the server it names, read as the `ollama` CLI reads it (scheme optional, port `11434` when none is given). |
+| `OLLAMA_HOST` | `127.0.0.1:11434` | Ollama's own variable. Every model call and every Ollama health and context-window check uses the server it names, read as the `ollama` CLI reads it (scheme optional, port `11434` when none is given). |
 
-### Ollama's context window — set this
+### Ollama's context window
 
-`OLLAMA_CONTEXT_LENGTH` belongs to Ollama, not YodaMan, but it shapes every
-answer the agent gives and its default is usually wrong for this workload.
+`OLLAMA_CONTEXT_LENGTH` is Ollama's own variable. YodaMan reads it too, and asks
+Ollama for that window on every request. It uses the first of these it finds:
 
-Ollama picks a default by VRAM — "4k/32k/256k" — and a typical laptop gets the
-smallest tier. On this machine it served **4,096 tokens against a model
-declaring 262,144**. The agent's prompt plus the chunks ctx retrieves overflowed
-that, and `llama-server` runs with `--context-shift`, which drops from the
-*front* — the system prompt carrying the tool instructions. The model answered
-with its own instructions truncated away, and it read as a weak model for months.
+1. The value set on Ollama's Homebrew service, when Ollama runs as one on macOS
+   (`~/Library/LaunchAgents/homebrew.mxcl.ollama.plist`).
+2. `OLLAMA_CONTEXT_LENGTH` in the environment YodaMan starts in.
+3. 8192 tokens.
 
-Check what you are actually getting:
+YodaMan sizes the agent's prompt to fit the window, so a bigger one keeps more of
+your code in each answer. See [Choosing a model](../../README.md#choosing-a-model)
+for which value to use, and what it costs in VRAM.
 
-```bash
-yodaman doctor          # reports the served window against the model's capability
-```
-
-It is also on the Dashboard's AI Engine card, in amber when it is small, with a
-button that applies the recommended value and restarts Ollama for you. The
-button works when Ollama runs as a Homebrew service on macOS.
-
-To set it yourself, in the environment Ollama runs under:
+To set it when Ollama is not a Homebrew service, start YodaMan with it:
 
 ```bash
-# Homebrew service (macOS)
-launchctl setenv OLLAMA_CONTEXT_LENGTH 32768
-brew services restart ollama
-
-# or when running it directly
-OLLAMA_CONTEXT_LENGTH=32768 ollama serve
+OLLAMA_CONTEXT_LENGTH=32768 yodaman
 ```
 
-YodaMan adapts either way: it trims the prompt to fit a small window and stops
-trimming once the window is large enough, so a bigger context buys better answers
-rather than errors.
+When Ollama is a Homebrew service on macOS, set it on the service. This writes the
+value and restarts Ollama, and puts the old file back if the restart fails.
+Allowed values are 8192, 16384, 32768, 65536 and 131072:
+
+```bash
+curl -X POST http://127.0.0.1:3090/api/ollama/context \
+  -H 'Content-Type: application/json' -d '{"tokens": 32768}'
+```
+
+Check the window in use with `yodaman doctor`. The Dashboard's AI Engine card shows
+it too. It turns amber when the window is below 8192, and for a Homebrew service it
+then has a button that sets 32,768 for you.
 
 ## Security notes
 

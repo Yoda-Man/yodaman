@@ -32,7 +32,7 @@ function checkDependencies() {
         console.log(`✅ Graphify is installed at ${graphifyBin}.`);
     } catch (_error) {
         console.error('❌ Error: "graphify" CLI is required and not in PATH.');
-        console.error('Install it with: python3 -m pip install --user graphifyy');
+        console.error(`Install it with: python3 -m pip install --user ${process.platform === 'darwin' ? '--break-system-packages ' : ''}graphifyy`);
         console.error('If it is installed outside PATH, set YODAMAN_GRAPHIFY_BIN to the graphify executable.');
         process.exit(1);
     }

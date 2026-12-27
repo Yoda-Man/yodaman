@@ -1,7 +1,7 @@
 # Spec Workflow Specification
 
 ## Purpose
-Stardust is YodaMan's wrapper around the OpenSpec CLI. It runs `openspec` as a subprocess (`backend/stardust/StardustWrapper.js`), compares specs with the knowledge graph (`SpecDrift.js`), drafts baseline specs with the local model (`SpecBaseline.js`), pushes a live change board over a WebSocket (`StardustLive.js`), and composes the brief the agent reads first (`backend/core/StardustBrief.js`). Its HTTP routes are in `backend/interfaces/routes/stardustRoutes.js` and its UI in `src/components/Stardust.jsx` with its panels and `src/hooks/useStardust*.js`.
+Stardust is YodaMan's wrapper around the OpenSpec CLI. It runs `openspec` as a subprocess (`backend/stardust/StardustWrapper.js`), compares specs with the knowledge graph (`SpecDrift.js`), drafts baseline specs with the local model (`SpecBaseline.js`), pushes a live change board over a WebSocket (`StardustLive.js`), and composes the brief the agent reads first (`backend/core/StardustBrief.js`). Its HTTP routes are in `backend/interfaces/routes/stardustRoutes.js` and its UI in `src/components/Stardust.jsx` with its panels and `src/hooks/useStardust*.js`. The UI is `src/components/Stardust.jsx` and its panels, built from `src/components/StardustKit.jsx` and fed by `src/hooks/useStardustLive.js` and `src/hooks/useStardustPipeline.js`.
 
 ## Requirements
 
@@ -192,7 +192,7 @@ The server SHALL accept WebSocket connections at `/api/stardust/live?projectRoot
 - **THEN** it returns the graph's size, the 10 most central files as `architecturalHubs`, and per-file impact for up to 25 files, or `available: false` with `hint: "Run Sync Repository, then request context again."` when no graph exists
 
 ### Requirement: Baseline spec drafts
-Stardust SHALL draft one spec per top-level module for a workspace, using Graphify to group files, Context Expert through the search pipeline to retrieve code, and the local model through `ctx ask`. Drafting MUST write nothing and MUST NOT replace an existing spec.
+Stardust SHALL draft one spec per top-level module for a workspace, using Graphify to group files, Context Expert through the search pipeline to retrieve code, and the local model through `LocalModel.ask`. Drafting MUST write nothing and MUST NOT replace an existing spec.
 
 #### Scenario: Capabilities
 - **WHEN** drafts are requested with `maxCapabilities` (default 6, at most 12)

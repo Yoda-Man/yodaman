@@ -22,6 +22,7 @@
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
+const execFileAsync = require('util').promisify(execFile);
 const graphFacts = require('../backend/infrastructure/GraphFacts');
 const { isTestFile: isTestPath } = require('../backend/infrastructure/ImpactAnalyzer');
 
@@ -217,8 +218,12 @@ module.exports = {
     const since = Date.now() - days * 24 * 60 * 60 * 1000;
     const inWindow = (commit) => !commit.date || Date.parse(commit.date) >= since;
     // Only the git actions need it: find-todos and test-coverage work without git.
-    const requireGit = () => {
+    const requireGit = async () => {
       if (!gitService) throw new Error('Cannot load gitService from yodaman. Ensure yodaman/backend/services/gitService.js is accessible.');
+      // Empty results read as "no hotspots", and sent the agent looking for a reason.
+      await execFileAsync('git', ['-C', workspacePath, 'rev-parse', '--git-dir']).catch((err) => {
+        throw new Error(`${workspacePath} is not a Git repository, so there is no history to analyze. Choose a workspace that is one, or use the find-todos or test-coverage action.`, { cause: err });
+      });
     };
 
     const codeExts = ['.js','.ts','.jsx','.tsx','.py','.java','.go','.rs','.dart','.swift'];
@@ -231,7 +236,7 @@ module.exports = {
 
     // --- analyze ---
     if (action === 'analyze' || action === 'find-hotspots' || action === 'report') {
-      requireGit();
+      await requireGit();
       const heatmap = await gitService.getHeatmapData(workspacePath, days).catch(() => []);
       const filtered = heatmap.filter(e => includeFile(e.filePath));
       const maxC = Math.max(...filtered.map(v => v.changeCount), 1);
@@ -341,7 +346,7 @@ module.exports = {
 
     // --- coupling ---
     if (action === 'coupling') {
-      requireGit();
+      await requireGit();
       return couplingFor(workspacePath, { commitLimit, inWindow, includeFile });
     }
 

@@ -12,9 +12,9 @@
  * declare. OpenSpec specs are prose, so drift is derived from what the prose
  * actually references:
  *
- *   staleReferences — a spec cites a file the graph has never seen. The file was
- *                     renamed or deleted and the spec was not updated, so the
- *                     spec is now lying about the codebase.
+ *   staleReferences — a spec cites a source file that is in neither the graph nor
+ *                     the workspace. The file was renamed or deleted and the
+ *                     spec was not updated, so it is now lying about the code.
  *   undocumented    — a heavily depended-on module no spec mentions at all.
  *                     Architecturally load-bearing, with no recorded intent.
  *
@@ -29,6 +29,8 @@ const fs = require('fs');
 const path = require('path');
 const graphFacts = require('../infrastructure/GraphFacts');
 const logger = require('../infrastructure/Logger');
+const { isTestFile } = require('../infrastructure/ImpactAnalyzer');
+const { isIgnoredPath, MINIFIED } = require('../../shared/ignoredPaths');
 
 // Only count references that look like real source paths. A bare word could be
 // anything; a path with a directory separator or a known code extension is a
@@ -46,6 +48,24 @@ const IGNORED_REFERENCES = [
 
 function isIgnoredReference(reference) {
     return IGNORED_REFERENCES.some(pattern => pattern.test(reference));
+}
+
+/**
+ * Text shaped like a path that names no source file, so its absence proves
+ * nothing: a suffix (`.d.ts`), a version (`cursor/1.2`), a runtime's name, or
+ * output that a build creates (`dist/index.html`).
+ */
+function isNotSource(reference) {
+    return (!reference.includes('/') && /^[._]/.test(reference))
+        || /\.\d+$/.test(reference)
+        || /^(?:node|next|nuxt|vue|react|express|three|d3)\.js$/i.test(reference)
+        || isIgnoredPath(reference);
+}
+
+/** The graph holds code only, and can be older than the files: look before calling one gone. */
+function existsInWorkspace(projectRoot, reference) {
+    const full = path.resolve(projectRoot, reference);
+    return full.startsWith(path.resolve(projectRoot) + path.sep) && fs.existsSync(full);
 }
 
 /** Locate the OpenSpec root, honouring the CLI's own layout. */
@@ -144,7 +164,8 @@ function detectDrift(projectRoot, { minDependents = 2, facts = null, specs: preR
         graphFilesByName.get(base).push(file);
     }
 
-    const staleReferences = [];
+    const missing = [];
+    const onDisk = new Set();   // names of cited files the graph does not hold
     const citedFiles = new Set();
 
     for (const spec of specs) {
@@ -160,12 +181,16 @@ function detectDrift(projectRoot, { minDependents = 2, facts = null, specs: preR
                 byBase.forEach(file => citedFiles.add(file));
                 continue;
             }
-            staleReferences.push({ spec: spec.id, reference });
+            if (existsInWorkspace(projectRoot, reference)) onDisk.add(path.basename(reference));
+            else if (!isNotSource(reference)) missing.push({ spec: spec.id, reference });
         }
     }
+    const staleReferences = missing.filter(({ reference }) => reference.includes('/') || !onDisk.has(reference));
 
-    // Load-bearing modules with no recorded intent anywhere in the specs.
+    // Load-bearing modules with no recorded intent anywhere in the specs. Prose,
+    // tests and minified libraries are in the graph but are not modules.
     const undocumented = [...graph.files]
+        .filter(file => !isIgnoredReference(file) && !isTestFile(file) && !/^tests?\//.test(file) && !MINIFIED.test(file))
         .map(file => ({ file, dependents: graph.dependedOnBy.get(file)?.size || 0 }))
         .filter(entry => entry.dependents >= minDependents && !citedFiles.has(entry.file))
         .sort((a, b) => b.dependents - a.dependents);
@@ -226,7 +251,7 @@ function formatDrift(report) {
         }
     }
     for (const stale of report.staleReferences.slice(0, 10)) {
-        lines.push(`⚠️ Spec "${stale.spec}" references ${stale.reference}, which is not in the graph — renamed or deleted`);
+        lines.push(`⚠️ Spec "${stale.spec}" references ${stale.reference}, which does not exist — renamed or deleted`);
     }
     for (const entry of report.undocumented.slice(0, 10)) {
         lines.push(`💡 ${entry.file} is depended on by ${entry.dependents} file${entry.dependents === 1 ? '' : 's'} but no spec describes it`);

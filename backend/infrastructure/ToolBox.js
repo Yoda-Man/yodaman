@@ -1,5 +1,7 @@
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
+const { createRequire } = require('module');
 const os = require('os');
 const { execFile } = require('child_process');
 const contextEngine = require('./ContextEngine');
@@ -10,6 +12,7 @@ const specDrift = require('../stardust/SpecDrift');
 const stardustWrapper = require('../stardust/StardustWrapper');
 const logger = require('./Logger');
 const { IGNORED_DIRECTORIES } = require('../../shared/ignoredPaths');
+const { patchedText } = require('../../shared/patchedText');
 
 /**
  * Baseline executables the agent may invoke. See getAllowedExecutables().
@@ -47,7 +50,8 @@ const INLINE_EVAL_FLAGS = {
     perl: ['-e']
 };
 
-const { configPath, dataFile } = require('./DataPaths');
+const { configPath, dataFile, userPluginsDir } = require('./DataPaths');
+const BUNDLED_PLUGINS_DIR = path.join(__dirname, '../../plugins');
 // The disabled list lives in the data folder: plugins/ is inside the app
 // bundle, which every desktop upgrade replaces (and macOS signs).
 const PLUGIN_CONFIG_PATH = dataFile('plugins.json');
@@ -77,7 +81,7 @@ const PLUGIN_PERMISSION_ALLOWLIST = new Set([
  * ToolBox (Infrastructure Layer)
  * 
  * Provides concrete implementations of system tools like file I/O and command execution.
- * Now supports dynamic plugins from the /plugins directory.
+ * Loads plugins from the install's plugins/ folder and the user's, in the data folder.
  */
 class ToolBox {
     constructor() {
@@ -122,7 +126,7 @@ class ToolBox {
     }
 
     /**
-     * Dynamically loads custom tools from the plugins directory.
+     * Dynamically loads the bundled plugins, then the ones the user added.
      *
      * THIS METHOD IS WHY plugins/*.js ARE LOAD-BEARING DESPITE LOOKING DEAD.
      * Plugins are found by
@@ -136,8 +140,11 @@ class ToolBox {
      * Before deleting anything under plugins/, run:
      *     node -e "const t=require('./backend/infrastructure/ToolBox');console.log([...t.plugins.keys()])"
      */
-    loadPlugins() {
-        const pluginsDir = path.resolve(__dirname, '../../plugins');
+    loadPlugins(folders = [BUNDLED_PLUGINS_DIR, userPluginsDir()]) {
+        folders.forEach((folder) => this.loadPluginFolder(folder));
+    }
+
+    loadPluginFolder(pluginsDir) {
         if (!fs.existsSync(pluginsDir)) return;
 
         const files = fs.readdirSync(pluginsDir);
@@ -147,8 +154,7 @@ class ToolBox {
             // Check if disabled by reading plugin name from source
             try {
                 const content = fs.readFileSync(path.join(pluginsDir, file), 'utf8');
-                const match = content.match(/name:\s*['"]([^'"]+)['"]/);
-                const pn = match ? match[1] : null;
+                const pn = this.pluginNameIn(content);
                 if (pn && this.disabledPlugins.has(pn)) { logger.info('toolbox_plugin_skipped_disabled', { plugin: pn }); return; }
             } catch (_err) {
                 // This read only decides whether the plugin is *disabled*. If it
@@ -158,17 +164,18 @@ class ToolBox {
             
                 try {
                     const pluginPath = path.join(pluginsDir, file);
-                    // Clear cache to allow reloading of updated plugins
-                    delete require.cache[require.resolve(pluginPath)];
-                    
-                    const plugin = require(pluginPath);
-                    if (this.validatePlugin(plugin)) {
+                    const plugin = this.requirePlugin(pluginPath);
+                    if (this.validatePlugin(plugin, { pluginsDir })) {
+                        const loaded = this.plugins.get(plugin.name)?._path;
+                        if (loaded && loaded !== pluginPath && fs.existsSync(loaded)) {
+                            throw new Error(`Plugin name ${plugin.name} is taken by ${loaded}`);
+                        }
                         const permissions = this.normalizePluginPermissions(plugin.permissions);
                         logger.info('toolbox_plugin_loaded', { plugin: plugin.name });
                         this.plugins.set(plugin.name, {
                             ...plugin,
                             permissions,
-                            _filename: file // Store filename for deletion logic
+                            _path: pluginPath // for deletion
                         });
                     }
 
@@ -177,6 +184,42 @@ class ToolBox {
                 }
         });
 
+    }
+
+    /**
+     * Loads one plugin file, afresh each time so an edited copy takes effect.
+     *
+     * A plugin in the data folder has no app beside it, so what it cannot find
+     * from its own folder is looked up from the bundled plugins/: the app's
+     * node_modules, and the documented `require('../backend/...')`.
+     */
+    requirePlugin(pluginPath) {
+        if (this.isBundledPlugin(pluginPath)) {
+            delete require.cache[require.resolve(pluginPath)];
+            return require(pluginPath);
+        }
+        const own = createRequire(pluginPath);
+        const app = createRequire(path.join(BUNDLED_PLUGINS_DIR, 'main.js'));
+        const requireFrom = (id) => {
+            let found;
+            // Not beside the plugin: the app's copy, whose own error names what is missing.
+            try { found = own.resolve(id); } catch (_err) { return app(id); }
+            return own(found);
+        };
+        const module = { exports: {} };
+        vm.compileFunction(fs.readFileSync(pluginPath, 'utf8'), ['exports', 'require', 'module', '__filename', '__dirname'], { filename: pluginPath })
+            .call(module.exports, module.exports, requireFrom, module, pluginPath, path.dirname(pluginPath));
+        return module.exports;
+    }
+
+    /** The name a plugin's source declares, without running it. Built files such as Holocron's quote it with backticks. */
+    pluginNameIn(source) {
+        return source.match(/name:\s*(['"`])([^'"`]+)\1/)?.[2] || null;
+    }
+
+    /** Shipped with YodaMan: part of the install folder, which must not be written to. */
+    isBundledPlugin(pluginPath) {
+        return path.dirname(path.resolve(pluginPath)) === path.resolve(BUNDLED_PLUGINS_DIR);
     }
 
     /**
@@ -190,7 +233,7 @@ class ToolBox {
             if (this.plugins.has(name)) {
                 this.assertPluginPermissions(name);
                 result = await this.plugins.get(name).execute(parameters);
-            } else if (typeof this[name] === 'function') {
+            } else if (ToolBox.CALLABLE.has(name)) {
                 result = await this[name](parameters);
             } else {
                 throw new Error(`Tool not found: ${name}`);
@@ -219,6 +262,15 @@ class ToolBox {
     }
 
     /**
+     * Built-in tools that can be run by name: the ones the model is shown, plus
+     * specInit, which the spec-draft route puts to the reviewer. Any other method
+     * here (enablePlugin, saveDisabledConfig) is not a tool, whatever a model asks.
+     */
+    static get CALLABLE() {
+        return new Set([...ToolBox.TOOL_SCHEMA.map(([name]) => name), 'specInit']);
+    }
+
+    /**
      * Every built-in tool's signature, as data rather than as a hand-written line.
      *
      * The previous form rendered bare parameter names — `readFile(filePath)` — so
@@ -238,7 +290,11 @@ class ToolBox {
         const project = { type: 'string', required: false };
 
         return [
-            ['readFile', { filePath: file }, 'Returns the content of a file.'],
+            ['readFile', {
+                filePath: file,
+                startLine: { type: 'number', required: false, note: 'first line, from 1' },
+                endLine: { type: 'number', required: false },
+            }, 'Returns a file, or the lines asked for. A long file is cut; the result says which line to continue from.'],
             ['writeFile', { filePath: file, content: { type: 'string', required: true, note: 'the complete new file content' } },
                 'Overwrites a file with new content. Pauses for human approval, as every edit does.'],
             ['applyPatch', {
@@ -302,7 +358,7 @@ class ToolBox {
         return [
             'Parameter conventions: `name: type` is required, `name?: type` is optional.',
             '`file`/`filePath` take a workspace-relative or absolute path.',
-            '`project` takes an absolute workspace path — pass it whenever you know it, or the tool falls back to the runtime directory rather than the user\'s workspace.',
+            '`project` is the active workspace unless you pass another absolute path.',
         ].join('\n');
     }
 
@@ -315,7 +371,8 @@ class ToolBox {
                 // conform to an internal shape.
                 const type = spec?.type || 'string';
                 const optional = spec?.required === true ? '' : '?';
-                const note = spec?.note || spec?.description;
+                // The allowed values matter more than prose: without them the model guesses.
+                const note = Array.isArray(spec?.enum) ? `one of ${spec.enum.join(', ')}` : spec?.note || spec?.description;
                 return `${name}${optional}: ${type}${note ? ` (${note})` : ''}`;
             })
             .join(', ');
@@ -358,13 +415,18 @@ class ToolBox {
         return [...builtIn, ...pluginDocs].join(', ');
     }
 
-    async readFile({ filePath }) {
+    async readFile({ filePath, startLine, endLine }) {
         const fullPath = this.resolveAllowedPath(filePath);
         if (!fs.existsSync(fullPath)) {
             throw new Error(`File not found: ${filePath}`);
         }
         const content = fs.readFileSync(fullPath, 'utf8');
-        return { content };
+        const from = Math.max(1, Math.trunc(Number(startLine)) || 1);
+        const to = Math.trunc(Number(endLine)) || Infinity;
+        if (from === 1 && to === Infinity) return { content };
+        const lines = content.split('\n');
+        if (from > lines.length) throw new Error(`${filePath} has ${lines.length} lines; startLine ${from} is past the end.`);
+        return { content: lines.slice(from - 1, to).join('\n'), startLine: from, totalLines: lines.length };
     }
 
     async writeFile({ filePath, content }) {
@@ -395,7 +457,7 @@ class ToolBox {
             throw new Error('Patch failed: oldText matched more than once');
         }
 
-        fs.writeFileSync(fullPath, content.replace(oldText, newText), 'utf8');
+        fs.writeFileSync(fullPath, patchedText(content, oldText, newText), 'utf8');
         return { message: `Successfully patched ${filePath}` };
     }
 
@@ -1088,13 +1150,16 @@ class ToolBox {
         if (!plugin.name || typeof plugin.name !== 'string') {
             throw new Error('Plugin name is required');
         }
+        // Plugins are looked up first, so a plugin called writeFile would replace
+        // the built-in, and its own permissions would decide whether writes pause.
+        if (ToolBox.CALLABLE.has(plugin.name)) {
+            throw new Error(`Plugin name ${plugin.name} is taken by a built-in tool`);
+        }
         if (typeof plugin.execute !== 'function') {
             // Support legacy plugin format (onLoad/onEnable lifecycle)
             if (typeof plugin.onLoad === 'function' || typeof plugin.onEnable === 'function') {
                 const PluginAPI = require('./PluginAPI');
-                const pluginsDir = path.resolve(__dirname, '../../plugins');
-                const pluginDir = pluginsDir;
-                plugin._api = new PluginAPI(pluginDir, this.normalizePluginPermissions(plugin.permissions));
+                plugin._api = new PluginAPI(options.pluginsDir || userPluginsDir(), this.normalizePluginPermissions(plugin.permissions));
                 plugin.execute = async (params = {}) => {
                     if (plugin.onLoad) await plugin.onLoad(plugin._api);
                     if (params._action === 'enable' && plugin.onEnable) await plugin.onEnable(plugin._api);

@@ -15,7 +15,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { requiresApproval, isReadOnlyTool, READ_ONLY_TOOLS, MUTATING_PERMISSIONS } = require('../../shared/toolCapabilities');
+const { requiresApproval, isReadOnlyTool, READ_ONLY_TOOLS, SAFE_PERMISSIONS } = require('../../shared/toolCapabilities');
 
 describe('tool capabilities', () => {
     describe('tools that change something require approval', () => {
@@ -77,9 +77,17 @@ describe('tool capabilities', () => {
         // An earlier capability label matched `audit:write` on the substring
         // "write" and told users a read-only plugin could modify their files.
         // Here the same mistake would gate tools that need no gate.
-        expect(MUTATING_PERMISSIONS).toContain('audit:write');
-        expect(requiresApproval('x', { permissions: ['write:none'] })).toBe(false);
-        expect(requiresApproval('x', { permissions: ['readwrite-docs'] })).toBe(false);
+        expect(requiresApproval('x', { permissions: ['graphify:read'] })).toBe(false);
+        expect(requiresApproval('x', { permissions: ['read-and-write'] })).toBe(true);
+    });
+
+    it('fails closed: network, and any permission not declared safe, pauses', () => {
+        // `network` was not on the old list of dangerous permissions, so a plugin
+        // that could send code off the machine ran without asking.
+        expect(requiresApproval('x', { permissions: ['network'] })).toBe(true);
+        expect(requiresApproval('x', { permissions: ['read', 'network'] })).toBe(true);
+        expect(requiresApproval('x', { permissions: ['added-tomorrow'] })).toBe(true);
+        expect(SAFE_PERMISSIONS).not.toContain('network');
     });
 
     /**

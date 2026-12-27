@@ -1,7 +1,7 @@
 # Web UI Specification
 
 ## Purpose
-The web UI is the React single-page app that the runtime serves and the desktop app shows. It lives in `src/` (`main.jsx`, `App.jsx`, `api/api.js`, `components/`, `hooks/`, `holocron/`) and `frontend/` (file attachments and voice helpers), and is built by Vite from `vite.config.mjs`. This capability covers the shell, the workspace sidebar, the status bar, the System Dashboard, search views, Graph Studio and the Holocron viewer. Agent chat, Stardust panels, settings, logs, plugins and the git panel are specified elsewhere.
+The web UI is the React single-page app that the runtime serves and the desktop app shows. It lives in `src/` (`main.jsx`, `App.jsx`, `api/api.js`, `components/`, `hooks/`, `holocron/`) and `frontend/` (file attachments, and voice helpers in `frontend/voiceCommands.js`), and is built by Vite from `vite.config.mjs`. This capability covers the shell, the workspace sidebar, the status bar, the System Dashboard, search views, Graph Studio and the Holocron viewer. The status bar and dashboards read `src/hooks/useHealthCheck.js` through `src/components/HealthIndicator.jsx`, `src/components/HealthDashboard.jsx` and `src/components/Dashboard.jsx`; `src/components/AppErrorBoundary.jsx` is the crash screen and `src/components/SearchWindow.jsx` the Search view. The Holocron viewer is `src/components/HolocronVrModal.jsx` over `src/holocron/graphModel.js`, `forceLayout.js`, `engineRunner.mjs`, `timeline.js`, `voice.js` and `vr.js`. Agent chat, Stardust panels, settings, logs, plugins and the git panel are specified elsewhere.
 
 ## Requirements
 

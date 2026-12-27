@@ -1,6 +1,6 @@
 # YodaMan User Manual
 
-Version: 0.6.7
+Version: 0.6.8
 
 YodaMan is a local-first AI workspace companion for developers. It keeps project context on your machine and exposes that context through the web UI, desktop app, VS Code extension, mobile companion, Graphify knowledge graph, plugin system, MCP server, and local runtime API. Ollama is the only model it uses; nothing is sent to a cloud LLM.
 
@@ -8,7 +8,7 @@ YodaMan is a local-first AI workspace companion for developers. It keeps project
 
 **Prerequisites**: Node.js 24+, Python 3.10+, and [Ollama](https://ollama.com) installed.
 
-**Model requirements**: `qwen3.5:9b` is the minimum; it works, but its tool calls are occasionally unreliable. 14B and larger (`qwen2.5:14b`, `codestral:22b`, `deepseek-coder-v2`) call tools reliably, and a larger model needs a larger `OLLAMA_CONTEXT_LENGTH` to pay off (see the README's *Choosing a model*). The agent uses Context Expert's model: set it with `ctx config set default_model <model>`. The Dashboard shows the configured model and the context window Ollama actually serves.
+**Model requirements**: `qwen3.5:9b` is the minimum; it works, but its tool calls are occasionally unreliable. 14B and larger (`qwen2.5:14b`, `codestral:22b`, `deepseek-coder-v2`) call tools reliably, and a larger model needs a larger `OLLAMA_CONTEXT_LENGTH` to pay off (see the README's *Choosing a model*). The agent uses Context Expert's model: set it with `ctx config set default_model <model>`. YodaMan asks Ollama for the window that variable names, or 8192 tokens when it is unset, so set it where YodaMan starts, for example `OLLAMA_CONTEXT_LENGTH=32768 yodaman`. When Ollama runs as a Homebrew service, YodaMan reads the value from that service instead. The Dashboard shows the configured model and its context window.
 
 Install Context Expert (1.3.4 or later), OpenSpec, and Graphify, then install and start YodaMan from the repository root. `--break-system-packages` is needed for Homebrew's Python, which refuses `--user` installs otherwise; with `--user` it still writes only to your own folder. `yodaman setup` runs the same commands for you:
 
@@ -43,7 +43,7 @@ Workspaces are absolute local folder paths. Add them by pasting a path, browsing
 
 ### Graphify knowledge graph
 
-Graphify powers the graph, impact analysis and spec coverage. The runtime starts without it; those features then report what is missing. Graphify runs local-only: by default it builds the graph without any model, and only `YODAMAN_GRAPHIFY_FULL_EXTRACT=true` uses Ollama for full semantic extraction. YodaMan strips cloud provider API keys from Graphify subprocesses and forces the Ollama backend for full extraction. Reindexing builds or updates `graphify-out/graph.json` and `GRAPH_REPORT.md` for each workspace and adds the project graph to Graphify's global graph. Chat answers include graph report context plus question-specific graph traversal output. A workspace with no graph gets one built before the answer; a stale graph is used as it is and shown as `Graph stale`, so you decide when to rebuild.
+Graphify powers the graph, impact analysis and spec coverage. The runtime starts without it; those features then report what is missing. Graphify runs local-only: by default it builds the graph without any model, and only `YODAMAN_GRAPHIFY_FULL_EXTRACT=true` uses Ollama for full semantic extraction. YodaMan strips cloud provider API keys from Graphify subprocesses and forces the Ollama backend for full extraction. Reindexing builds or updates `graphify-out/graph.json` and `GRAPH_REPORT.md` for each workspace and adds the project graph to Graphify's global graph. Each agent task in Chat starts with a short brief from the graph (section 12). `POST /api/ask`, which the VS Code extension and the mobile companion use, adds graph report context and a graph query for your question, and builds the graph first if the workspace has none. A stale graph is used as it is and shown as `Graph stale`, so you decide when to rebuild.
 
 The Graph tab opens Graph Studio, a project-scoped visual workspace for Graphify outputs. Its **Mind Map** (Graphify's interactive `graph.html`), **Report** and **Map Preview** views show the generated graph, the markdown report and a compact map of up to 90 of its nodes, alongside build status, a graph query box, and impact analysis.
 
@@ -77,7 +77,7 @@ Context Expert, Graphify and OpenSpec each unlock part of YodaMan, and it compos
 
 - **Approving a change shows its cost.** When Yoda-Agent proposes a file write, the approval prompt reports the blast radius from the knowledge graph: how many files depend on the target, whether any test covers that path, which dependents are nearest, and an overall risk verdict. A change that reaches five or more files with no covering test is flagged as high risk. If no graph has been built yet the diff still appears, with the blast radius marked unavailable.
 - **Search is Stardust-powered.** Every search blends four signals from all three mandatory tools: Context Expert semantic relevance (weight 0.50), Graphify proximity to your active file (0.20), Graphify structural centrality (0.15), and OpenSpec spec coverage — whether the file is described in any architecture spec (0.15). Results mix code and documentation, each tagged with its source (`_source`), and each hit carries a `specFlag` showing which specs describe it. Pass `activeFile` to bias results toward what you are editing.
-- **Accepted changes refresh the workspace.** Once an agent task that wrote files finishes, that workspace is reindexed and its graph updated automatically — once per task, not once per file. Without this, the answer after an accepted change would be computed from stale data.
+- **Accepted changes refresh the workspace.** Once an agent task with an approved change (a write, a patch, a command or a plugin call) finishes, that workspace is reindexed and its graph updated automatically, once per task. Without this, the answer after an accepted change would be computed from stale data.
 - **One readiness signal.** The Chat header shows whether this workspace's answers can be trusted: `Graph current`, `Graph stale`, `Refreshing`, `Not indexed`, or `Folder not found`. The verdict is always the weakest layer, so nothing hides behind an average. Query it directly with `GET /api/readiness?projectId=<path>`.
 - **Architecture drift.** OpenSpec records the architecture you intended; the graph records the one you built. `GET /api/stardust/drift` compares them and reports two things: specs citing files that no longer exist (a spec that has quietly become wrong), and modules many files depend on that no spec describes. Requires both an initialized OpenSpec and a built graph, and tells you which is missing. Also available to the agent as the `specDrift` tool.
 - **Specs grounded in real modules.** Before a change is written up, `GET /api/stardust/context?projectRoot=<path>&files=a.js,b.js` returns the workspace's architectural hubs plus the blast radius and risk of each file the change touches, so a proposal cites modules that exist and states impact it can defend.
@@ -99,7 +99,7 @@ A tool nobody has classified is treated as dangerous until someone says otherwis
 
 ### Persistence and audit
 
-Task history and audit logs persist locally in SQLite (`yodaman.db`). If Node's SQLite support is unavailable, YodaMan falls back to JSON/JSONL files. Chat sessions are kept in `sessions.json`. All of these live in your data folder next to `config.json` (`~/Library/Application Support/YodaMan` on macOS, `%APPDATA%\YodaMan` on Windows, `~/.config/YodaMan` on Linux), outside the install, so upgrades keep them; the Dashboard shows the paths under **Your Data**. The newest 100 tasks are kept. Clients can clear task history through the runtime endpoints; the audit log can be cleared only from this computer. A task still running or waiting for approval when the runtime stops is marked cancelled when it starts again. The list of disabled plugins is kept in `plugins.json` in the same folder, so a disabled plugin stays disabled after an upgrade.
+Task history and audit logs persist locally in SQLite (`yodaman.db`). If Node's SQLite support is unavailable, YodaMan falls back to JSON/JSONL files. Chat sessions are kept in `sessions.json`. All of these live in your data folder next to `config.json` (`~/Library/Application Support/YodaMan` on macOS, `%APPDATA%\YodaMan` on Windows, `~/.config/YodaMan` on Linux), outside the install, so upgrades keep them; the Dashboard shows the paths under **Your Data**. The newest 100 tasks are kept. Clients can clear task history through the runtime endpoints; the audit log can be cleared only from this computer. A task still running or waiting for approval when the runtime stops is marked cancelled when it starts again. Plugins you add are kept in `plugins/` in the same folder, and the list of disabled plugins in `plugins.json`, so both survive an upgrade.
 
 ### Creating plugins with the CLI
 
@@ -109,15 +109,15 @@ YodaMan includes a `create-plugin` command to scaffold new plugins:
 yodaman create-plugin my-tool
 ```
 
-This generates:
+This generates, in `plugins/` in your data folder (`~/Library/Application Support/YodaMan/plugins` on macOS, `%APPDATA%\YodaMan\plugins` on Windows, `~/.config/YodaMan/plugins` on Linux, or `$YODAMAN_DATA_DIR/plugins`):
 
-- **`plugins/my-tool.js`** — plugin template with the standard YodaMan plugin interface (`name`, `description`, `permissions`, `parameters`, `execute`)
-- **`plugins/my-tool.test.js`** — Jest test file with basic structure checks
-- **`plugins/README.md`** — updated with an API reference entry for the new plugin
+- **`my-tool.js`**: plugin template with the standard YodaMan plugin interface (`name`, `description`, `permissions`, `parameters`, `execute`)
+- **`my-tool.test.js`**: Node test file with basic structure checks
+- **`README.md`**: your own plugin reference, with an entry for the new plugin
 
 The name must start with a letter and use only letters, digits, `-` and `_` (at most 64 characters). The loader skips `*.test.js` files, so the test file is never loaded as a plugin.
 
-After scaffolding, edit the generated `.js` file to implement your tool logic, update the `parameters` and `permissions`, then run `npx jest plugins/my-tool.test.js` to verify the structure. Restart YodaMan to load it; plugins are read from `plugins/` at startup.
+After scaffolding, edit the generated `.js` file to implement your tool logic, update the `parameters` and `permissions`, then run the `node --test "<file>"` command it prints to verify the structure. Restart YodaMan to load it. At startup YodaMan loads the bundled plugins from its install folder, then yours from the data folder. Upgrades replace the first and keep the second.
 
 ### Plugins
 
@@ -137,7 +137,7 @@ The top bar has five tabs (**Chat**, **Graph**, **Dashboard**, **Plugins**, **St
 - **Logs**: Searchable runtime logs, recent requests, index queue state, and `ctx index` output. Filter by text, level, severity, and user action, then use Copy when sharing an error. **Clear** deletes the log files (`~/.yodaman/logs/runtime.log` and its rotated copies) after asking you to confirm.
 - **Manual**: **View User Manual** in Settings opens the in-app version of this guide.
 - **Stardust**: OpenSpec workflow for spec-driven development: propose, validate and archive changes, draft specs for a project that has none, and see drift, coverage and impact. Includes diagnostics, version checks, and one-click OpenSpec installation (section 11).
-- **Plugins**: Install `.js` or `.zip` plugins (when uploads are enabled), inspect permissions and parameters, refresh the list of loaded plugins, and remove plugins, enabled or disabled; the five default plugins cannot be removed and show no Delete button. The **Docs** button opens the full plugin authoring guide.
+- **Plugins**: Install `.js` or `.zip` plugins (when uploads are enabled), inspect permissions and parameters, refresh the list of loaded plugins, and remove plugins you added. The six bundled plugins cannot be removed and show no remove button. An upload cannot replace an installed plugin, so remove the old one first. A plugin card's **Disable** button switches it off, and **Enable** brings it back. Five of the bundled plugins (graphify, Grand-Inquisitor, CodeTrooper, Droid-Sweep, lightsaber) cannot be disabled. The **Docs** button opens the full plugin authoring guide.
 
 ## 4. Desktop app
 
@@ -231,7 +231,7 @@ nothing leaves the machine. Full details in
 - `POST /api/ask`: Ask a question about a workspace. It runs through the same search pipeline as search (Context Expert, Graphify ranking, OpenSpec tags).
 - `GET /api/status`: Read Context Expert status.
 - `GET /api/desktop/diagnostics`: Read runtime, task, host, and plugin diagnostics.
-- `GET /api/plugins`, `POST /api/plugins`, `DELETE /api/plugins/:name`: Manage plugins.
+- `GET /api/plugins`, `POST /api/plugins`, `DELETE /api/plugins/:name`: List loaded plugins, upload one, or delete one you added (a bundled plugin gets `403`).
 - `GET /api/agent/tasks`, `DELETE /api/agent/tasks`: Inspect or clear task history.
 - `POST /api/agent/task`, `POST /api/agent/approve`, `POST /api/agent/cancel`: Run, approve, reject, or cancel agent work.
 - `GET /api/stardust/drift`: Compare OpenSpec intent against the actual graph. Accepts `projectRoot` and `minDependents`. Returns stale spec references, undocumented modules, and `inSync`.
@@ -273,7 +273,7 @@ npm run package
 
 ## 11. Project Stardust — OpenSpec Integration
 
-YodaMan 0.6.7 integrates OpenSpec through the **Stardust** tab. OpenSpec provides structured spec-driven development with a propose → implement → validate → archive workflow. The tab has eight views:
+YodaMan 0.6.8 integrates OpenSpec through the **Stardust** tab. OpenSpec provides structured spec-driven development with a propose → implement → validate → archive workflow. The tab has eight views:
 
 - **Board**: Real-time change overview with card-based navigation, task progress bars, validation health icons, and a side-by-side spec diff viewer. Select a change to review its proposed spec deltas grouped by operation (ADDED/MODIFIED/REMOVED/RENAMED), then validate or archive directly from the diff panel. A change reads `proposed`, `validated` once its last validation passed, or `applied` once every task is ticked; archived changes leave the board. The board updates live via WebSocket — file changes in `openspec/` push instantly.
 - **Drift**: Architecture drift detection comparing OpenSpec specs against the knowledge graph. Shows stale spec references (files cited in specs that no longer exist) and undocumented modules (load-bearing files no spec describes). Unique to YodaMan.
@@ -307,7 +307,7 @@ A project with code but no specs can get a first set from **Commands → Draft S
 
 1. Groups the code into capabilities by top-level module (for example `backend/core` becomes `backend-core`), using the Graphify graph and putting the modules most of the code depends on first. Up to six capabilities, tests left out.
 2. Retrieves each capability's key code through the search pipeline (Context Expert, ranked by Graphify).
-3. Asks your local model (through Context Expert and Ollama; nothing leaves your machine) to write requirements in OpenSpec's format: `### Requirement:` blocks with SHALL statements and `#### Scenario:` blocks.
+3. Asks your local model (the one Context Expert is configured with, through Ollama; nothing leaves your machine) to write requirements in OpenSpec's format: `### Requirement:` blocks with SHALL statements and `#### Scenario:` blocks.
 
 Nothing is written until you approve it. Chat asks first to run `openspec init` (only if `openspec/` is missing; no AI-tool files are added), then shows each `openspec/specs/<capability>/spec.md` as a diff with its blast radius. Reject a draft and it is not written. An existing spec is never replaced, and a capability the model could not describe is skipped and named in the answer.
 
@@ -348,11 +348,11 @@ The agent is instructed to follow the Propose → Validate → Archive workflow 
 
 ## 12. How the agent uses the three tools
 
-Context Expert has no session, so every reasoning step re-sends the conversation. Three mechanisms keep that affordable and keep all three tools in the loop:
+The local model keeps no session, so every reasoning step re-sends the conversation. Three mechanisms keep that affordable and keep all three tools in the loop:
 
 - **Stardust brief**: built once at the start of each task from all three tools: graph size and busiest modules, the spec list and current drift, and for every file the task names, its blast radius, covering tests and describing specs. From `GRAPH_REPORT.md` it keeps only the sections that carry information (God Nodes, Surprising Connections).
-- **Bounded transcript**: tool results are clipped on arrival, the newest turns stay verbatim, and older turns collapse to one line each recording which tool ran and how it ended. The original task is never elided. The prompt budget grows with the context window Ollama serves, and `YODAMAN_AGENT_PROMPT_CHARS`, when set, replaces it with a fixed number of characters (at most 120,000).
-- **Scoped retrieval**: each `ctx ask` is scoped to the active workspace with `-p`, so retrieval runs against one project rather than every indexed project at once.
+- **Bounded transcript**: tool results are clipped on arrival, the newest turns stay verbatim, and older turns collapse to one line each naming the tool and the files. A long file is cut on a line, and the agent reads on from there. The original task is never elided. The prompt budget grows with the context window (`OLLAMA_CONTEXT_LENGTH`, or 8192 tokens), and `YODAMAN_AGENT_PROMPT_CHARS`, when set, replaces it with a fixed number of characters (at most 120,000).
+- **Pipeline retrieval**: each task is searched once through Context Expert, Graphify ranking and OpenSpec tagging in the active workspace, and the best passages go to your local model with the task. Tool calls also stay in that workspace unless they name another.
 
 The agent also has `impactOf(file, project, depth)`, which returns a file's dependents, covering tests, risk and describing specs from an in-process graph read. It is the same assessment the approval prompt shows you, made available to the model *before* it proposes a change.
 
@@ -360,12 +360,12 @@ Tool signatures reaching the model are typed, with `?` marking optional paramete
 
 ## 13. Writing a plugin
 
-A plugin is one CommonJS file in `plugins/`. The in-app guide (Plugins → Docs) covers this in full with copy-ready examples; the contract is:
+A plugin is one CommonJS file in `plugins/` in your data folder (section 2, *Creating plugins with the CLI*). The in-app guide (Plugins → Docs) covers this in full with copy-ready examples; the contract is:
 
 ```javascript
 module.exports = {
     name: 'Kyber-Count',                 // required: the tool name the model emits
-    description: 'What it does. 💡 Chat usage: "count the lines in this project"',
+    description: 'What it does. 💡 Chat usage: "count the files in this project"',
     permissions: ['read'],               // required for uploads; allowlisted values only
     parameters: {
         workspacePath: { type: 'string', required: true, description: 'Absolute path' }
@@ -379,6 +379,6 @@ module.exports = {
 - **Allowed permissions**: `read`, `write`, `command`, `network`, `search`, `graphify:read`, `git:read`, `agent:invoke`, `task:create`, `audit:write`, `upload:temp`, `filesystem:read-selected`, `desktop:openFile`, `storage:indexeddb`, `webxr`, `speech`, `unrestricted`. Anything else stops the plugin from loading. Omitting the array means `unrestricted`, which is refused at call time unless Unrestricted Plugins is enabled in Settings, and uploads reject it outright.
 - **The description is the prompt.** The model sees `name(param: type (description), ...)` and your description, capped at 300 characters. A small model served through a small context window sees only the signature. Put the meaning, and the phrases a user would type, early in the description.
 - **Keep results small.** The return value is serialized into the model's context. Cap arrays and return counts with a truncated sample.
-- **Prefer the graph.** `require('../backend/infrastructure/GraphFacts')` answers structural questions from resolved import edges instead of a filesystem scan.
-- **Lifecycle form**: exporting `onLoad`/`onEnable`/`onDisable`/`onUnload` instead of `execute` gets a `PluginAPI` instance with `log`, `ui`, `fetch`, `worker` and `config`. `fetch` works only for a plugin that declares `network` or `unrestricted`.
-- **Verify**: `node -e "const t=require('./backend/infrastructure/ToolBox');console.log([...t.plugins.keys()])"`
+- **Prefer the graph.** `require('../backend/infrastructure/GraphFacts')` answers structural questions from resolved import edges instead of a filesystem scan. That path, and YodaMan's own npm packages, work from your plugins folder too.
+- **Lifecycle form**: exporting `onLoad`/`onEnable`/`onDisable`/`onUnload` instead of `execute` gets a `PluginAPI` instance with `log`, `ui`, `fetch`, `worker` and `config`. `fetch` to another host works only for a plugin that declares `network` or `unrestricted`; a path such as `/api/graphify/status` calls the local runtime and needs no permission.
+- **Verify**, from the YodaMan install or repository folder: `node -e "const t=require('./backend/infrastructure/ToolBox');console.log([...t.plugins.keys()])"`

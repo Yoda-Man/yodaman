@@ -36,8 +36,8 @@ For a macOS app, chosen or default, the launcher SHALL use a command line found 
 A template SHALL be split into arguments like a shell (whitespace separates, single and double quotes group, backslash escapes inside double quotes) but MUST NOT be run through a shell. `{file}`, `{line}` and `{column}` SHALL be substituted inside each argument after splitting.
 
 #### Scenario: Substitution
-- **WHEN** the template is `idea --line {line} {file}` and line 12 of `/w/a b.js` is opened
-- **THEN** `idea` is spawned with arguments `--line`, `12`, `/w/a b.js`
+- **WHEN** the template is `idea --line {line} {file}` and line 12 of `/w/<a file with a space>` is opened
+- **THEN** `idea` is spawned with arguments `--line`, `12` and that path as one argument
 
 #### Scenario: No file placeholder
 - **WHEN** the template has no `{file}`
@@ -62,7 +62,7 @@ Saving `editorCommand` through `PUT /api/settings` SHALL be allowed only from th
 `POST /api/editor/open` with `{ workspace, path, line }` SHALL launch the configured editor on a file inside a registered workspace and answer once the process has started. It MUST be refused for non-local callers, and the program MUST come from settings or the OS, never the request.
 
 #### Scenario: Opened
-- **WHEN** a local caller opens `src/my-file.js` at line 10 in a registered workspace
+- **WHEN** a local caller opens `src/<file>.js` at line 10 in a registered workspace
 - **THEN** the answer is `{ opened: true, file, line, editor, atLine }` where `file` is the real path and `atLine` says whether the line was passed to the editor
 
 #### Scenario: Remote caller

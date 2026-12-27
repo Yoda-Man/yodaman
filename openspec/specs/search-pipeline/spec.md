@@ -202,18 +202,17 @@ All ctx calls SHALL spawn the binary found by `dependencyChecker.which('ctx')`, 
 - **THEN** `ctx_list_failed` is logged and the folder's basename is returned
 
 ### Requirement: Ask route
-`POST /api/ask` with `{ question, projectId? }` SHALL take `projectId` only as a registered workspace, by path or folder name, add the workspace's Graphify context and search pipeline hits to the prompt, and ask through `ContextEngine.ask` with a timeout of `YODAMAN_CTX_ASK_TIMEOUT_MS` (default 12000 ms), strip CLI noise and return `{ answer }`. When ctx fails, the answer MUST be built from the same hits.
+`POST /api/ask` with `{ question, projectId? }` SHALL take `projectId` only as a registered workspace, by path or folder name, add the workspace's Graphify context and search pipeline hits to the prompt, and ask the local model through `LocalModel.ask` with a timeout of `YODAMAN_CTX_ASK_TIMEOUT_MS` (default 120000 ms) and return `{ answer }`. When the model fails, the answer MUST be built from the same hits.
 
 #### Scenario: Graph context
 - **WHEN** `projectId` names a workspace
 - **THEN** the prompt holds the Graphify report (up to 4000 characters, without its `## Community Hubs (Navigation)` section) and `graphify query` output for the question
 - **AND** it holds the search pipeline's top 5 hits, ranked by Graphify and tagged with their OpenSpec specs
-- **AND** ctx is called as `ctx ask -p <index name> -- <prompt>`, refused over the prompt limit
 - **AND** the question and answer are saved to the session and to `graphify-out/memory` with `graphify save-result`
 
 #### Scenario: Fallback
-- **WHEN** `ctx ask` fails or times out
-- **THEN** `ask_ctx_fallback_started` is logged and the answer starts `YodaMan could not reach ctx ask (<error>), so it answered from local workspace context instead.`, followed by the graph context and numbered pipeline hits
+- **WHEN** the local model fails or times out
+- **THEN** `ask_model_fallback_started` is logged and the answer starts `The local model did not answer (<error>). This is what the search found instead.`, followed by the graph context and numbered pipeline hits
 
 #### Scenario: Errors
 - **WHEN** `question` is missing, empty or over 20000 characters
@@ -241,9 +240,16 @@ Prose from ctx SHALL be cleaned by `stripCliNoise`, which removes banner glyph l
 Every consumer SHALL read hits through `shared/searchHits.js`, an ES module with no dependencies that the backend and the Vite frontend both import. `hitPath` MUST read `metadata.path`, then `filePath`, `path`, `file`.
 
 #### Scenario: Reading a hit
-- **WHEN** a hit is `{ filePath: "a/b.js", lineStart: 4, content: "x" }`
-- **THEN** `hitPath` is `a/b.js`, `hitLine` is 4 and `hitText` is `x`, and `hitLine` is null for a missing or non-positive line
+- **WHEN** a hit is `{ filePath: "<path>", lineStart: 4, content: "x" }`
+- **THEN** `hitPath` is `<path>`, `hitLine` is 4 and `hitText` is `x`, and `hitLine` is null for a missing or non-positive line
 
 #### Scenario: Chat file reference
 - **WHEN** `chipPath("README.md")` is called
 - **THEN** it returns `./README.md`, while paths with a directory part or a drive letter are returned with forward slashes and no prefix
+
+### Requirement: No retrieval outside the pipeline
+Model calls SHALL go through `backend/infrastructure/LocalModel.js`, which never retrieves. No code SHALL call `ctx ask`, because it retrieves by embedding the whole prompt and skips Graphify and OpenSpec.
+
+#### Scenario: Guard
+- **WHEN** a file spawns `ctx ask`, or calls Ollama's `/api/chat` or `/api/generate` outside `LocalModel.js`
+- **THEN** `tests/architecture/SearchPipelineBoundary.test.js` fails

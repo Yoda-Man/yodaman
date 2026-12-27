@@ -16,7 +16,7 @@
 const vscode = require('vscode');
 const path = require('path');
 // The packaged copy (copy-shared.js) when installed; core's own when run from the repo.
-const { createYodaManClient } = (() => {
+const { createYodaManClient, describeApproval } = (() => {
     try {
         return require('./shared/yodamanClient');
     } catch (err) {
@@ -179,7 +179,7 @@ async function handleAgentEvent(event) {
             output.appendLine(`[tool:end] ${event.tool}`);
             break;
         case 'awaiting_approval':
-            output.appendLine(`[approval] ${event.params.filePath}`);
+            output.appendLine(`[approval] ${describeApproval(event).title}`);
             await reviewWriteProposal(event);
             break;
         case 'final_answer':
@@ -353,7 +353,24 @@ async function addWorkspaceFromPath() {
 
 async function reviewWriteProposal(event) {
     const params = event.params || {};
-    const fileName = params.filePath ? params.filePath.split(/[\\/]/).pop() : 'proposal.txt';
+    const { title, detail } = describeApproval(event);
+    // A command or plugin call has no diff: the dialog shows what it will do.
+    if (params.filePath) await showProposalDiff(event, params);
+
+    const choice = await vscode.window.showWarningMessage(
+        `Approve YodaMan ${title}?`,
+        { modal: true, detail },
+        'Approve',
+        'Reject'
+    );
+
+    await getClient().approve(event.taskId, choice === 'Approve');
+
+    output.appendLine(choice === 'Approve' ? '[approval] approved' : '[approval] rejected');
+}
+
+async function showProposalDiff(event, params) {
+    const fileName = params.filePath.split(/[\\/]/).pop();
     const originalUri = await getOriginalUri(params.filePath, params.oldContent || '', fileName);
     const proposalUri = await writeProposalFile(event.taskId, fileName, params.newContent || '');
 
@@ -363,17 +380,6 @@ async function reviewWriteProposal(event) {
         proposalUri,
         `YodaMan proposal: ${fileName}`
     );
-
-    const choice = await vscode.window.showWarningMessage(
-        `Approve YodaMan write to ${params.filePath}?`,
-        { modal: true },
-        'Approve',
-        'Reject'
-    );
-
-    await getClient().approve(event.taskId, choice === 'Approve');
-
-    output.appendLine(choice === 'Approve' ? '[approval] approved' : '[approval] rejected');
 }
 
 async function getOriginalUri(filePath, fallbackContent, fileName) {
@@ -701,7 +707,7 @@ function activate(context) {
         vscode.commands.registerCommand('yodaman.clearAudit', clearAudit),
 
         // ── Full core surface ────────────────────────────────────────────
-        vscode.commands.registerCommand('yodaman.impactForFile', () => coreSurface.impactForActiveFile(surfaceDeps)),
+        vscode.commands.registerCommand('yodaman.impactForFile', (uri) => coreSurface.impactForActiveFile(surfaceDeps, uri)),
         vscode.commands.registerCommand('yodaman.stardustBoard', () => coreSurface.showStardustBoard(surfaceDeps)),
         vscode.commands.registerCommand('yodaman.showDrift', () => coreSurface.publishDrift(surfaceDeps)),
         vscode.commands.registerCommand('yodaman.clearDrift', () => coreSurface.clearDrift()),

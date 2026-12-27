@@ -51,6 +51,32 @@ describe('ToolBox', () => {
         expect(fs.readFileSync(patchFile, 'utf8')).toBe('alpha\ndelta\ngamma\n');
     });
 
+    test('applyPatch writes the new text exactly, dollar signs included', async () => {
+        const file = path.join(tempDir, 'dollar.js');
+        const newText = 's.replace(/x/, "$& and $$ cost")';
+        fs.writeFileSync(file, 'const a = OLD;');
+        await toolBox.applyPatch({ filePath: file, oldText: 'OLD', newText });
+        expect(fs.readFileSync(file, 'utf8')).toBe(`const a = ${newText};`);
+    });
+
+    test('readFile returns the lines asked for and how many there are', async () => {
+        const file = path.join(tempDir, 'long.txt');
+        fs.writeFileSync(file, ['one', 'two', 'three', 'four'].join('\n'));
+        expect(await toolBox.readFile({ filePath: file, startLine: 2, endLine: 3 })).toEqual({ content: 'two\nthree', startLine: 2, totalLines: 4 });
+        expect((await toolBox.readFile({ filePath: file, startLine: '3' })).content).toBe('three\nfour');
+        await expect(toolBox.readFile({ filePath: file, startLine: 9 })).rejects.toThrow('has 4 lines');
+    });
+
+    test('only offered tools can be called, not other ToolBox methods', async () => {
+        await expect(toolBox.callTool('enablePlugin', 'x')).rejects.toThrow('Tool not found: enablePlugin');
+        await expect(toolBox.callTool('constructor', {})).rejects.toThrow('Tool not found');
+    });
+
+    test('a plugin cannot take the name of a built-in tool', () => {
+        expect(() => toolBox.validatePlugin({ name: 'writeFile', permissions: ['read'], execute: async () => ({}) }))
+            .toThrow('taken by a built-in tool');
+    });
+
     test('applyPatch should reject ambiguous matches', async () => {
         const patchFile = path.join(tempDir, 'ambiguous.txt');
         fs.writeFileSync(patchFile, 'same\nsame\n', 'utf8');
@@ -210,16 +236,22 @@ describe('plugin loading skips scaffolded test files', () => {
         const path = require('path');
         const toolBox = require('../../backend/infrastructure/ToolBox');
         const logger = require('../../backend/infrastructure/Logger');
-        const file = path.resolve(__dirname, '../../plugins', `scaffold-${process.pid}.test.js`);
+        // Its own folder: in the real plugins/ it broke suites scanning that folder.
+        const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'yodaman-plugins-'));
+        const file = path.join(dir, 'scaffold.test.js');
+        const plugin = path.join(dir, 'scaffold.js');
+        fs.writeFileSync(plugin, "module.exports = { name: 'scaffold-check', permissions: ['read'], execute: async () => ({}) };\n");
         // Stands in for a scaffolded Jest file, which cannot run as a plugin.
         fs.writeFileSync(file, "throw new Error('a test file was loaded as a plugin');\n");
         const failed = jest.spyOn(logger, 'error');
         try {
-            toolBox.loadPlugins();
+            toolBox.loadPlugins([dir]);
+            expect(toolBox.plugins.has('scaffold-check')).toBe(true);   // the folder was read
             expect(failed.mock.calls.filter(([message, , meta]) => message === 'toolbox_plugin_load_failed' && meta?.file === path.basename(file))).toEqual([]);
         } finally {
             failed.mockRestore();
-            fs.rmSync(file, { force: true });
+            toolBox.plugins.delete('scaffold-check');
+            fs.rmSync(dir, { recursive: true, force: true });
         }
     });
 });
