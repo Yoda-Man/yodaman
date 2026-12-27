@@ -15,15 +15,22 @@ const hasDisplay = process.platform !== 'linux' || Boolean(process.env.DISPLAY);
 (hasDisplay ? test : test.skip)('the startup page opens the dashboard by itself once everything is ready', async () => {
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-startup-'));
     const ok = { ok: true };
+    const pending = { ok: null, message: 'not checked' };
+    let polls = 0;
     let opened;
     const dashboard = new Promise((resolve) => { opened = resolve; });
     // Like the real runtime: no CORS header for the startup page's "null" origin.
     const runtime = http.createServer((req, res) => {
         if (req.url === '/') { opened(true); return res.end('<title>dashboard</title>'); }
         res.setHeader('Content-Type', 'application/json');
-        return res.end(JSON.stringify(req.url === '/api/health'
-            ? { status: 'ok', started: true, checks: { node: ok, graphify: ok, ollama: ok, ctx: ok, openspec: ok, config: ok, runtime: ok } }
-            : {}));
+        if (req.url !== '/api/health') return res.end('{}');
+        // Like a real first start: the first answers come before every check is done.
+        const ready = ++polls > 2;
+        const check = ready ? ok : pending;
+        return res.end(JSON.stringify({
+            status: ready ? 'ok' : 'starting', started: ready,
+            checks: { node: ok, graphify: ok, ollama: check, ctx: check, openspec: check, config: check, runtime: ok }
+        }));
     });
     await new Promise((resolve) => runtime.listen(0, '127.0.0.1', resolve));
 

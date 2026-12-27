@@ -538,10 +538,11 @@ function diagnosticsPage({ title, message, status, logs = '' }) {
       setTimeout(() => t.classList.remove('show'), 4000);
     }
 
+    // Keeps the check-icon class: the next poll finds the icon by it.
     function statusIcon(ok) {
-      if (ok === true) return '<span class="check-ok">✓</span>';
-      if (ok === false) return '<span class="check-fail">✗</span>';
-      return '<span class="check-pending">⟳</span>';
+      if (ok === true) return '<span class="check-icon check-ok">✓</span>';
+      if (ok === false) return '<span class="check-icon check-fail">✗</span>';
+      return '<span class="check-icon check-pending">⟳</span>';
     }
 
     function statusLabel(ok, msg) {

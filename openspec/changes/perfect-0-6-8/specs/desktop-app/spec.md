@@ -52,6 +52,10 @@ Until the runtime is healthy the window SHALL show a generated diagnostics page 
 - **WHEN** a health poll returns every check with `ok: true` and `started` true
 - **THEN** the page navigates to the runtime URL
 
+#### Scenario: Checks finish one after another
+- **WHEN** the first polls return checks that are still pending and a later poll returns every check ok
+- **THEN** each poll updates every row, and the page still navigates to the runtime URL by itself
+
 #### Scenario: Always a way through
 - **WHEN** the user clicks **Continue →**
 - **THEN** the page navigates to the runtime URL whatever the check results

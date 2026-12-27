@@ -20,7 +20,7 @@ A review of the agent, the interface, the tests and the docs against YodaMan's o
 - **The Graphify plugin stays inside your workspaces**, like every other tool.
 
 ### Fixed
-- **The desktop app opens by itself again.** The startup page could not read the runtime's health, so it stayed on "Checking dependencies…" until you pressed Continue.
+- **The desktop app opens by itself again.** The startup page could not read the runtime's health, and broke when a check was still running, so it stayed on "Checking dependencies…" until you pressed Continue.
 - **Plugins you add survive upgrades.** They were saved inside the app. They now live in `plugins/` in your data folder, for uploads and `yodaman create-plugin` alike.
 - **Stardust Archive works.** For a change with spec deltas the OpenSpec CLI asked a question nobody could answer, and the archive timed out after a minute.
 - **Workspaces never mix.** Switching workspace could show the previous one's chat, board or graph, and the chat was then saved under the new one.
