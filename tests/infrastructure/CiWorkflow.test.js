@@ -102,3 +102,12 @@ describe('CI runs on the branch the work happens on', () => {
         }
     });
 });
+
+describe('the release workflow', () => {
+    it('packages without publishing, which needs a token the workflow does not have', () => {
+        const steps = Object.values(parse('release.yml').doc.jobs).flatMap((job) => job.steps);
+        const packaging = steps.filter((step) => /electron-builder/.test(step.run || ''));
+        expect(packaging).toHaveLength(1);
+        expect(packaging[0].run).toContain('--publish never');
+    });
+});

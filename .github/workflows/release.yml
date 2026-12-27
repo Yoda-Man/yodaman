@@ -65,7 +65,7 @@ jobs:
         run: npm run build
 
       - name: Build desktop artifacts
-        run: npx electron-builder --config electron-builder.json ${{ matrix.args }}
+        run: npx electron-builder --config electron-builder.json ${{ matrix.args }} --publish never
         env:
           # Do not attempt to discover a signing identity on CI. Signing and
           # notarization are a separate, credentialed step — an unsigned

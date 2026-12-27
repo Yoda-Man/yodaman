@@ -196,6 +196,7 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 #### Scenario: CI release builds
 - **WHEN** a `v*` tag is pushed or `.github/workflows/release.yml` is run by hand
 - **THEN** each platform is built on its native runner with Node 24 and `CSC_IDENTITY_AUTO_DISCOVERY: false`
+- **AND** electron-builder runs with `--publish never`, so the files are only stored as workflow artifacts
 - **AND** the Windows job fails with `Installer is only <n> MB — the payload was not embedded. Refusing to publish.` when the `.exe` is under 50 MB
 
 ### Requirement: Website downloads sync
