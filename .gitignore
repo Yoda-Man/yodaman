@@ -5,7 +5,6 @@ extensions/*/node_modules/
 
 # Web/runtime build output
 dist/
-release/
 coverage/
 config.json
 reasonix.toml
@@ -22,7 +21,6 @@ yodaman.db
 # Desktop clients
 electron/dist/
 electron/out/
-electron/release/
 *.dmg
 *.exe
 *.AppImage

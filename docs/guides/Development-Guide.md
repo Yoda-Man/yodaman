@@ -220,7 +220,7 @@ unit suite, so they run before a release rather than on every save.
 | `npm run test:plugins` | Every chat-invokable plugin is reachable through the agent, using the exact phrase the chat dropdown inserts. |
 | `npm run test:approval` | A proposed write pauses for a decision and the file is untouched both while pending and after a rejection. This is the product's central safety claim. |
 | `npm run test:agent` | The real local model answers known-answer questions about this repository correctly. Needs this repository indexed. |
-| `npm run test:packaged` | The `server.js` **inside the built `.app`** starts and answers `/api/health`. It skips when `release/` holds no build. A test of the source is not a test of the artifact — 0.4.7 shipped a desktop app that could not start because `shared/` was missing from the package while every other gate passed. |
+| `npm run test:packaged` | The `server.js` **inside the zip users download** starts and answers `/api/health`. It skips when `website/downloads/` holds no build for this platform. A test of the source is not a test of the artifact — 0.4.7 shipped a desktop app that could not start because `shared/` was missing from the package while every other gate passed. |
 
 Run the whole chain of 13 steps:
 
@@ -292,8 +292,8 @@ The four security switches (pairing token, plugin uploads, unrestricted plugins,
 ```bash
 npm run build               # Build frontend
 npm run desktop:dist        # Build the desktop app for this platform, with render and packaged smoke tests
-npm run desktop:dist:all    # Build macOS (arm64) + Windows and Linux (x64)
-npm run website:downloads   # Sync builds to website/downloads/ (both dist scripts run this; package the VSIX first)
+npm run desktop:dist:all    # Build macOS (arm64) + Linux (x64)
+npm run website:downloads   # Tidy website/downloads/, add the VSIX and Holocron VR (both dist scripts run this; package the VSIX first)
 ```
 
 ### VS Code Extension

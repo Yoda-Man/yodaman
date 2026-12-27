@@ -1,5 +1,59 @@
 ## MODIFIED Requirements
 
+### Requirement: Packaged app smoke
+`npm run test:packaged` SHALL boot the `server.js` inside the zip users download, unpacked to a temp folder, on port 3097 (`YODAMAN_PACKAGED_SMOKE_PORT`) with a fresh temp `YODAMAN_DATA_DIR`, and SHALL fail if it does not answer `/api/health` within 60 seconds or writes its database inside the bundle.
+
+#### Scenario: No build present
+- **WHEN** `website/downloads/` holds no zip of this version for the host platform
+- **THEN** it prints `SKIP: no website/downloads/<zip> — run a desktop build first.` and exits 0, so the desktop build must come before the gate to test anything
+
+#### Scenario: Missing module in the package
+- **WHEN** the packaged runtime does not become healthy
+- **THEN** it prints `PACKAGED RUNTIME FAILED TO START — this build is not shippable.`, names `Missing from the package: <module>` when the output contains `Cannot find module`, and exits 1
+
+#### Scenario: Database location
+- **WHEN** the runtime is healthy but `yodaman.db` is not in the temp data folder or is inside the bundle
+- **THEN** it prints `PACKAGED RUNTIME WROTE ITS DATABASE INSIDE THE BUNDLE` (or `NOWHERE`) `: upgrades would erase it.` and exits 1
+
+### Requirement: Desktop distribution builds
+`npm run desktop:dist` SHALL run `build`, `test:render`, `electron-builder --config electron-builder.json`, `test:packaged` and `website:downloads` in order. `desktop:dist:all` SHALL build macOS arm64, run `test:packaged`, then build Linux x64, then run `website:downloads`. Output SHALL go to `website/downloads/`.
+
+#### Scenario: Render smoke first
+- **WHEN** either dist script runs
+- **THEN** `test:render` runs `jest tests/electron/DesktopRenderSmoke.test.js tests/electron/GraphRenderSmoke.test.js` before any packaging
+
+#### Scenario: Builder config
+- **WHEN** electron-builder runs
+- **THEN** it uses app id `africa.criticalpath.yodaman`, product name `YodaMan`, `asar: false`, `main` set to `electron/main.js`, and packs `electron`, `backend`, `shared`, `dist`, `plugins`, `public`, `server.js`, `config.example.json`, `package.json` and `node_modules`
+- **AND** targets are `dmg`, `zip`, `dir` on macOS, `nsis`, `zip`, `dir` on Windows and `AppImage`, `zip`, `dir` on Linux
+
+#### Scenario: CI release builds
+- **WHEN** a `v*` tag is pushed or `.github/workflows/release.yml` is run by hand
+- **THEN** each platform is built on its native runner with Node 24 and `CSC_IDENTITY_AUTO_DISCOVERY: false`
+- **AND** the Windows job fails with `Installer is only <n> MB — the payload was not embedded. Refusing to publish.` when the `.exe` is under 50 MB
+
+### Requirement: Website downloads sync
+`npm run website:downloads` SHALL leave in `website/downloads/` only the current version's artifacts and files the build did not make, copy in the VS Code extension and Holocron VR, and rewrite matching `downloads/` links in `website/index.html` to those names. Missing artifacts SHALL be warned about and skipped, not fail the script.
+
+#### Scenario: Artifacts copied
+- **WHEN** the sync runs for version `<v>`
+- **THEN** it expects `YodaMan-<v>-arm64.dmg`, `YodaMan-<v>-arm64-mac.zip`, `YodaMan-<v>.AppImage` and `yodaman-<v>.zip` there, and copies `extensions/vscode-yodaman/vscode-yodaman-<v>.vsix`
+- **AND** it first deletes other files there whose names start with `YodaMan`, `yodaman`, `vscode-yodaman` or `holocron-vr`, and the unpacked apps, `.blockmap` and `.yml` files electron-builder leaves
+- **AND** it prints `Ready in website/downloads: <name> (<size> MB)` for each
+
+#### Scenario: Windows artifacts off Windows
+- **WHEN** the host is not Windows
+- **THEN** `YodaMan Setup <v>.exe` and `YodaMan-<v>-win.zip` are skipped with `Skipping <name>: cross-built on <platform>, not publishable.`
+
+#### Scenario: Holocron plugin zip
+- **WHEN** `../Holocron VR/package.json` exists beside core
+- **THEN** `holocron-vr-<holocronVersion>.zip` is copied from that folder
+- **AND** otherwise it warns `Holocron VR checkout not found next to core. Skipping its plugin zip.`
+
+#### Scenario: Link rewrite
+- **WHEN** at least one artifact was copied and an href differs from it only by version
+- **THEN** the href is rewritten and it prints `Updated <n> download link(s) in website/index.html`
+
 ### Requirement: Journey smoke
 `npm run test:journeys` SHALL check search ranking and workspace readiness over HTTP against a runtime it starts from the working tree on port 3097 (`YODAMAN_SMOKE_PORT`), or against `YODAMAN_SMOKE_URL` when set. It SHALL exit 1 on a failed check and exit 0 with a SKIP when there is no runtime and no Ollama.
 

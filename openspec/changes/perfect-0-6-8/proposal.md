@@ -26,6 +26,7 @@
 - Interface tests mount the real components, and the interface has its own coverage floor.
 - `npm audit` is clean for development tools too, and is a CI and release check.
 - `release:verify` runs the suite once, not twice.
+- Packages are built straight into `website/downloads/`; the `release/` folder is gone.
 - The startup page asks the main process for the runtime's health.
 - `autoprefixer`, `postcss` and `nodemon` are gone, with every file and function nothing used. All bundled plugins are at 0.6.8.
 

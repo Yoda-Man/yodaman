@@ -75,7 +75,7 @@ describe('the extension packages an up-to-date copy of shared/', () => {
 });
 
 describe('every JavaScript source ESLint reaches is linted with rules', () => {
-    const SKIP = new Set(['node_modules', '.git', 'dist', 'release', 'coverage', '.claude', 'graphify-out', 'ios', 'android']);
+    const SKIP = new Set(['node_modules', '.git', 'dist', 'downloads', 'coverage', '.claude', 'graphify-out', 'ios', 'android']);
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         if (SKIP.has(entry.name)) return [];
         const full = path.join(dir, entry.name);

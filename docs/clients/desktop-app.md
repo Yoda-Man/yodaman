@@ -37,7 +37,7 @@ From the repository root:
 npm run desktop:pack
 ```
 
-This creates an unpacked desktop application in `release/` for the host platform.
+This creates an unpacked desktop application in `website/downloads/` for the host platform.
 
 ## Full Distribution Build
 
@@ -47,7 +47,7 @@ From the repository root:
 npm run desktop:dist
 ```
 
-This builds for the host platform. `electron-builder.json` targets `dmg`, `zip`, and an unpacked directory on macOS, `nsis`, `zip`, and an unpacked directory on Windows, and `AppImage`, `zip`, and an unpacked directory on Linux. The script also runs the render smoke tests before packaging, the packaged-app smoke test after, and `npm run website:downloads`. `npm run desktop:dist:all` builds macOS arm64 and then Windows and Linux x64 in one run; see [Publishing](../operations/publishing.md) for why Windows installers must come from a native Windows build.
+This builds for the host platform. `electron-builder.json` targets `dmg`, `zip`, and an unpacked directory on macOS, `nsis`, `zip`, and an unpacked directory on Windows, and `AppImage`, `zip`, and an unpacked directory on Linux. The script also runs the render smoke tests before packaging, the packaged-app smoke test after, and `npm run website:downloads`. `npm run desktop:dist:all` builds macOS arm64 and then Linux x64 in one run. Packages are built straight into `website/downloads/`. Windows installers must come from a native Windows build; see [Publishing](../operations/publishing.md).
 
 The current Electron Builder configuration uses `asar: false` intentionally. The managed Node sidecar starts `server.js` directly, and support can inspect packaged runtime files during local diagnostics. If public distribution requires tamper resistance, change this only after validating sidecar startup from an ASAR-packaged app.
 

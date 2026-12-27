@@ -305,9 +305,8 @@ core/
 ├── docs/                               # Architecture, API, clients, guides, operations
 ├── openspec/                           # OpenSpec specs and changes for YodaMan itself
 ├── packaging/                          # Homebrew formula
-├── website/                            # Marketing website and downloads
+├── website/                            # Marketing website; downloads/ holds the built packages (not committed)
 ├── dist/                               # Vite production build output (not committed)
-├── release/                            # electron-builder output (not committed)
 ├── server.js                           # Express server entry point
 ├── start.js                            # Dev startup script
 ├── package.json                        # Node.js dependencies

@@ -33,20 +33,20 @@ jobs:
             label: macOS (arm64)
             args: --mac --arm64
             artifacts: |
-              release/*.dmg
-              release/*-mac.zip
+              website/downloads/*.dmg
+              website/downloads/*-mac.zip
           - os: windows-latest
             label: Windows (x64)
             args: --win --x64
             artifacts: |
-              release/*.exe
-              release/*-win.zip
+              website/downloads/*.exe
+              website/downloads/*-win.zip
           - os: ubuntu-latest
             label: Linux (x64)
             args: --linux --x64
             artifacts: |
-              release/*.AppImage
-              release/yodaman-*.zip
+              website/downloads/*.AppImage
+              website/downloads/yodaman-*.zip
 
     steps:
       - name: Check out repository
@@ -78,7 +78,7 @@ jobs:
         if: matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          $exe = Get-ChildItem release/*.exe | Select-Object -First 1
+          $exe = Get-ChildItem website/downloads/*.exe | Select-Object -First 1
           if (-not $exe) { throw "No installer was produced" }
           $mb = [math]::Round($exe.Length / 1MB, 1)
           Write-Host "Installer: $($exe.Name) ($mb MB)"

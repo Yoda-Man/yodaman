@@ -106,15 +106,15 @@ npm run submit:ios
 
 ## Desktop Clients
 
-Desktop builds are produced from the root package with Electron Builder (`electron-builder.json`), into `release/`:
+Desktop builds are produced from the root package with Electron Builder (`electron-builder.json`), straight into `website/downloads/`:
 
 ```bash
 npm run desktop:pack       # unpacked app directory only
 npm run desktop:dist       # host platform: dmg/zip (macOS), nsis/zip (Windows), AppImage/zip (Linux)
-npm run desktop:dist:all   # macOS arm64, then Windows and Linux x64
+npm run desktop:dist:all   # macOS arm64, then Linux x64
 ```
 
-Both `dist` scripts build the web app, run `test:render` before packaging and `test:packaged` against the packaged app, and finish with `npm run website:downloads`, which copies the current version's artifacts into `website/downloads/`. A Windows installer cross-built on macOS or Linux is not publishable (electron-builder needs Wine for NSIS), so `website:downloads` skips Windows artifacts off a Windows host; build them on a native runner with `.github/workflows/release.yml` (manual dispatch or a `v*` tag).
+Both `dist` scripts build the web app, run `test:render` before packaging and `test:packaged` against the packaged app, and finish with `npm run website:downloads`, which removes old versions and build leftovers, adds the VSIX and Holocron VR, and points the website's links at the new files. Upload the folder only after the script has finished. A Windows installer cross-built on macOS or Linux is not publishable (electron-builder needs Wine for NSIS), so build it on a native runner with `.github/workflows/release.yml` (manual dispatch or a `v*` tag).
 
 Generated installers, unpacked apps, and platform packages are ignored by git. Sign and notarize platform artifacts before publishing public downloads.
 

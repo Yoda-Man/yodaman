@@ -1,5 +1,31 @@
 ## MODIFIED Requirements
 
+### Requirement: Packaged build configuration
+`electron-builder.json` SHALL build app id `africa.criticalpath.yodaman`, product `YodaMan`, with `asar: false`, output in `website/downloads/`, and `electron/main.js` as the packaged main. The bundle MUST include `electron`, `backend`, `shared`, `dist`, `plugins`, `public`, `node_modules`, `server.js`, `config.example.json` and `package.json`.
+
+#### Scenario: Targets
+- **WHEN** the desktop build runs
+- **THEN** macOS builds `dmg`, `zip` and `dir` in category `public.app-category.developer-tools`, Windows builds `nsis`, `zip` and `dir`, and Linux builds `AppImage`, `zip` and `dir` in category `Development`
+
+#### Scenario: macOS entitlements
+- **WHEN** the macOS app is signed
+- **THEN** `electron/entitlements.mac.plist` is used for the app and inherited by helpers, granting only `com.apple.security.cs.allow-jit` and `com.apple.security.cs.allow-unsigned-executable-memory`
+
+### Requirement: Packaged runtime smoke
+`npm run test:packaged` (`scripts/packaged-smoke.js`) SHALL boot the `server.js` inside the zip users download on port `YODAMAN_PACKAGED_SMOKE_PORT` (default 3097) with a fresh temporary data folder, and MUST fail unless `/api/health` answers within 60 seconds and `yodaman.db` is written to the data folder, not the bundle.
+
+#### Scenario: No build
+- **WHEN** `website/downloads/` holds no zip of this version for the host platform
+- **THEN** it prints `SKIP: no website/downloads/<zip> — run a desktop build first.` and exits 0
+
+#### Scenario: Missing file in the bundle
+- **WHEN** the packaged runtime fails with `Cannot find module '<x>'`
+- **THEN** it prints `Missing from the package: <x>`, the last 25 lines of output, and exits 1
+
+#### Scenario: Database in the wrong place
+- **WHEN** the runtime is healthy but `yodaman.db` is missing from the data folder or present in the bundle
+- **THEN** the check exits 1
+
 ### Requirement: Retry, copy and dev tools
 The diagnostics page SHALL offer **⟳ Try Again**, **📋 Copy Error** and **🔧 Dev Tools**. Try Again MUST kill any spawned runtime, start or reuse one again, load the runtime URL and resume notification polling.
 

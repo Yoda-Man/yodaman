@@ -9,7 +9,7 @@
  * where shared/ obviously exists.
  *
  * A test of the source is not a test of the artifact. This boots the server.js
- * that is actually inside the .app bundle, on its own port, and waits for
+ * that is actually inside the zip users download, on its own port, and waits for
  * /api/health. Any file missing from the package shows up here as the module
  * resolution failure it is.
  *
@@ -18,27 +18,32 @@
  */
 // The runtime this starts logs here, not into the user's ~/.yodaman/logs/runtime.log.
 process.env.YODAMAN_LOG_DIR = process.env.YODAMAN_LOG_DIR || require('path').join(require('os').tmpdir(), 'yodaman-smoke-logs');
-const { spawn } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const RELEASE_DIR = path.resolve(__dirname, '..', 'release');
+const VERSION = require('../package.json').version;
+const DOWNLOADS = path.resolve(__dirname, '..', 'website', 'downloads');
 const PORT = Number(process.env.YODAMAN_PACKAGED_SMOKE_PORT || 3097);
 const BOOT_TIMEOUT_MS = 60000;
 // Your own edits during a run must not re-index your workspaces, or slow the model down.
 const NO_REINDEX = { YODAMAN_WATCH_DEBOUNCE_MS: String(24 * 60 * 60 * 1000) };
 const log = (msg) => process.stdout.write(`${msg}\n`);
 
-/** server.js inside whichever unpacked bundle this platform produced. */
-function packagedServer() {
-    const candidates = [
-        path.join(RELEASE_DIR, 'mac-arm64', 'YodaMan.app', 'Contents', 'Resources', 'app', 'server.js'),
-        path.join(RELEASE_DIR, 'mac', 'YodaMan.app', 'Contents', 'Resources', 'app', 'server.js'),
-        path.join(RELEASE_DIR, 'linux-unpacked', 'resources', 'app', 'server.js'),
-        path.join(RELEASE_DIR, 'win-unpacked', 'resources', 'app', 'server.js')
-    ];
-    return candidates.find((candidate) => fs.existsSync(candidate)) || null;
+/** The zip a user of this platform downloads. */
+const ZIP = {
+    darwin: `YodaMan-${VERSION}${process.arch === 'arm64' ? '-arm64' : ''}-mac.zip`,
+    win32: `YodaMan-${VERSION}-win.zip`
+}[process.platform] || `yodaman-${VERSION}.zip`;
+
+/** Unpack the download into `dir` and return the server.js inside it. */
+function unpack(zip, dir) {
+    // bsdtar on macOS and Windows reads zips; GNU tar does not.
+    const [command, args] = process.platform === 'linux' ? ['unzip', ['-q', zip, '-d', dir]] : ['tar', ['-xf', zip, '-C', dir]];
+    execFileSync(command, args, { stdio: ['ignore', 'ignore', 'inherit'] });
+    const resources = process.platform === 'darwin' ? ['YodaMan.app', 'Contents', 'Resources'] : ['resources'];
+    return path.join(dir, ...resources, 'app', 'server.js');
 }
 
 async function reachable(url, timeoutMs = 2000) {
@@ -52,14 +57,22 @@ async function reachable(url, timeoutMs = 2000) {
 }
 
 async function main() {
-    const serverPath = packagedServer();
-    if (!serverPath) {
-        log('SKIP: no packaged app found under release/ — run a desktop build first.');
+    const zip = path.join(DOWNLOADS, ZIP);
+    if (!fs.existsSync(zip)) {
+        log(`SKIP: no website/downloads/${ZIP} — run a desktop build first.`);
         return true;
     }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yodaman-packaged-app-'));
+    try {
+        log(`Booting the packaged runtime from ${ZIP}`);
+        return await boot(unpack(zip, dir));
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
 
+async function boot(serverPath) {
     const appRoot = path.dirname(serverPath);
-    log(`Booting the packaged runtime: ${path.relative(RELEASE_DIR, serverPath)}`);
 
     // A fresh data folder: the packaged app boots as a first install would,
     // and never touches the data of the YodaMan you use.

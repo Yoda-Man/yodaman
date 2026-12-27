@@ -3,7 +3,7 @@
   "productName": "YodaMan",
   "asar": false,
   "directories": {
-    "output": "release"
+    "output": "website/downloads"
   },
   "files": [
     "electron/**/*",

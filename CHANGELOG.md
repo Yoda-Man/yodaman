@@ -61,6 +61,7 @@ A review of the agent, the interface, the tests and the docs against YodaMan's o
 - **Disable and Enable buttons on the Plugins page.** `GET /api/plugins/disabled` lists what is off.
 
 ### Changed
+- **Packages are built straight into `website/downloads/`.** The separate `release/` folder is gone, old versions are removed by each build, and the start-up check opens the zip users download.
 - **Leaner.** `autoprefixer`, `postcss` and `nodemon` are gone (`npm run server:watch` uses Node's own `--watch`), with every file and function nothing used. A test fails when an unused package comes back.
 - **Holocron VR and Lightsaber are at 0.6.8 too.** The Holocron VR download is half the size.
 - **The interface is tested by using it.** Tests in `tests/ui/` click through the real components, and `src/` has its own coverage floor.
