@@ -65,11 +65,19 @@ The app SHALL open one window of 1280 by 820 (minimum 960 by 640) titled `YodaMa
 - **THEN** the existing window is shown, or a new one is created if none exists
 
 ### Requirement: Diagnostics screen
-Until the runtime is healthy the window SHALL show a generated diagnostics page that lists seven checks in this order: Node.js, Graphify, Ollama, Context Expert (ctx), OpenSpec, Config, Runtime. The page SHALL poll `GET /api/health` every 2 seconds and fill each row from `checks.node`, `graphify`, `ollama`, `ctx`, `openspec`, `config` and `runtime`.
+Until the runtime is healthy the window SHALL show a generated diagnostics page that lists seven checks in this order: Node.js, Graphify, Ollama, Context Expert (ctx), OpenSpec, Config, Runtime. The page SHALL poll `window.yodamanDesktop.health()` every 2 seconds and fill each row from `checks.node`, `graphify`, `ollama`, `ctx`, `openspec`, `config` and `runtime`.
+
+#### Scenario: Health comes from the main process
+- **WHEN** the page asks for health
+- **THEN** the main process calls `GET /api/health`, because the page's own origin is `null`, which the runtime refuses
 
 #### Scenario: Automatic hand-off
 - **WHEN** a health poll returns every check with `ok: true` and `started` true
 - **THEN** the page navigates to the runtime URL
+
+#### Scenario: Checks finish one after another
+- **WHEN** the first polls return checks that are still pending and a later poll returns every check ok
+- **THEN** each poll updates every row, and the page still navigates to the runtime URL by itself
 
 #### Scenario: Always a way through
 - **WHEN** the user clicks **Continue →**
@@ -85,7 +93,7 @@ Until the runtime is healthy the window SHALL show a generated diagnostics page 
 - **THEN** the heading shows `v<version>` from package.json, or `vunknown` when it cannot be read
 
 ### Requirement: One-click dependency install
-The diagnostics page SHALL show an Install button for a failed Ollama, ctx or OpenSpec row. The button MUST call `window.yodamanDesktop.installDependency(component)` when present, which posts `POST /api/setup/repair` and reads back the clicked component's outcome.
+The diagnostics page SHALL show an Install button for a failed Ollama, ctx or OpenSpec row. The button MUST call `window.yodamanDesktop.installDependency(component)` for which the main process posts `POST /api/setup/repair` and reads back the clicked component's outcome.
 
 #### Scenario: Component outcome
 - **WHEN** Repair returns the component under `manual`
@@ -101,7 +109,11 @@ The diagnostics page SHALL offer **⟳ Try Again**, **📋 Copy Error** and **�
 
 #### Scenario: Retry failure
 - **WHEN** Try Again cannot bring the runtime up
-- **THEN** `retryRuntime` resolves `{ ok: false, error }`, the page shows `Restart failed: <error>` and the diagnostics screen is shown again
+- **THEN** `retryRuntime` resolves `{ ok: false, error }`, the page shows `Restart failed: <error>` and the diagnostics screen says `The runtime is not running: <error>. Check the logs below, then press Try Again.`
+
+#### Scenario: Failure from the menu or the tray
+- **WHEN** Restart or the folder picker, chosen from the menu or the tray, fails
+- **THEN** an error box titled `YodaMan restart failed` or `YodaMan folder picker failed` shows the reason
 
 #### Scenario: Copy diagnostics
 - **WHEN** the user clicks Copy Error
@@ -167,7 +179,7 @@ On quit the app SHALL kill the runtime only if it spawned it, stop notification 
 - **THEN** that runtime keeps running
 
 ### Requirement: Packaged build configuration
-`electron-builder.json` SHALL build app id `africa.criticalpath.yodaman`, product `YodaMan`, with `asar: false`, output in `release/`, and `electron/main.js` as the packaged main. The bundle MUST include `electron`, `backend`, `shared`, `dist`, `plugins`, `public`, `node_modules`, `server.js`, `config.example.json` and `package.json`.
+`electron-builder.json` SHALL build app id `africa.criticalpath.yodaman`, product `YodaMan`, with `asar: false`, output in `website/downloads/`, and `electron/main.js` as the packaged main. The bundle MUST include `electron`, `backend`, `shared`, `dist`, `plugins`, `public`, `node_modules`, `server.js`, `config.example.json` and `package.json`.
 
 #### Scenario: Targets
 - **WHEN** the desktop build runs
@@ -178,11 +190,11 @@ On quit the app SHALL kill the runtime only if it spawned it, stop notification 
 - **THEN** `electron/entitlements.mac.plist` is used for the app and inherited by helpers, granting only `com.apple.security.cs.allow-jit` and `com.apple.security.cs.allow-unsigned-executable-memory`
 
 ### Requirement: Packaged runtime smoke
-`npm run test:packaged` (`scripts/packaged-smoke.js`) SHALL boot the `server.js` inside the unpacked build on port `YODAMAN_PACKAGED_SMOKE_PORT` (default 3097) with a fresh temporary data folder, and MUST fail unless `/api/health` answers within 60 seconds and `yodaman.db` is written to the data folder, not the bundle.
+`npm run test:packaged` (`scripts/packaged-smoke.js`) SHALL boot the `server.js` inside the zip users download on port `YODAMAN_PACKAGED_SMOKE_PORT` (default 3097) with a fresh temporary data folder, and MUST fail unless `/api/health` answers within 60 seconds and `yodaman.db` is written to the data folder, not the bundle.
 
 #### Scenario: No build
-- **WHEN** no unpacked app exists under `release/mac-arm64`, `release/mac`, `release/linux-unpacked` or `release/win-unpacked`
-- **THEN** it prints `SKIP: no packaged app found under release/ — run a desktop build first.` and exits 0
+- **WHEN** `website/downloads/` holds no zip of this version for the host platform
+- **THEN** it prints `SKIP: no website/downloads/<zip> — run a desktop build first.` and exits 0
 
 #### Scenario: Missing file in the bundle
 - **WHEN** the packaged runtime fails with `Cannot find module '<x>'`
@@ -213,3 +225,10 @@ On quit the app SHALL kill the runtime only if it spawned it, stop notification 
 #### Scenario: Row order
 - **WHEN** the check keys and table rows in main.js are compared
 - **THEN** keys `node, graphify, ollama, ctx, openspec, config, runtime` pair one to one with rows `Node.js, Graphify, Ollama, Context Expert (ctx), OpenSpec, Config, Runtime`
+
+### Requirement: Desktop startup test
+`tests/electron/DesktopStartup.test.js` SHALL start `electron/main.js` in Electron against a stand-in runtime that sends no cross-origin headers, and MUST fail unless the window opens the runtime URL by itself within 20 seconds.
+
+#### Scenario: Startup page cannot read health
+- **WHEN** the health check of the startup page is refused
+- **THEN** the dashboard never opens and the test fails

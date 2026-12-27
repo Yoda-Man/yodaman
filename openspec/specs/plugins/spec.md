@@ -6,14 +6,22 @@ Plugins are CommonJS files that the runtime loads as agent tools: the bundled on
 ## Requirements
 
 ### Requirement: Plugin discovery
-At startup, and on every reload, the ToolBox SHALL `require()` each `.js` file directly inside `plugins/` (not subfolders), skipping files ending in `.test.js`, clearing each file's require cache first. A file that fails to load MUST be logged as `toolbox_plugin_load_failed` and skipped without stopping the others.
+At startup, and on every reload, the ToolBox SHALL `require()` each `.js` file directly inside the install's `plugins/`, then each one directly inside `plugins/` in the data folder (not subfolders), skipping files ending in `.test.js`, loading each afresh so an edited copy takes effect. A plugin MUST NOT take the name of one already loaded from another file. A file that fails to load MUST be logged as `toolbox_plugin_load_failed` and skipped without stopping the others.
 
 #### Scenario: Scaffold test file ignored
 - **WHEN** `<name>.test.js` sits beside `<name>.js` in a plugins folder
 - **THEN** only `<name>.js` is loaded as a plugin
 
+#### Scenario: Requiring from a user plugin
+- **WHEN** a plugin in the data folder calls `require`
+- **THEN** the module is looked up from the plugin's own folder first, then from the install's `plugins/`, so `../backend/...` and the app's packages work
+
+#### Scenario: Name of a bundled plugin
+- **WHEN** a file in the data folder exports `name: 'graphify'`
+- **THEN** it is refused with `Plugin name graphify is taken by <path>` in the log, and the bundled plugin stays
+
 #### Scenario: Disabled plugin not loaded
-- **WHEN** the first `name: '<x>'` found in a file's source is in the disabled list
+- **WHEN** the first `name:` in a file's source, in single quotes, double quotes or backticks, is in the disabled list
 - **THEN** the file is not required and `toolbox_plugin_skipped_disabled` is logged
 
 ### Requirement: Plugin contract
@@ -25,7 +33,7 @@ A plugin SHALL export an object with a string `name` and an async `execute(param
 
 #### Scenario: Lifecycle wrapper
 - **WHEN** a lifecycle plugin is executed
-- **THEN** a `PluginAPI` for `plugins/` is passed to `onLoad`, then to `onEnable`, `onDisable` or `onUnload` when `_action` is `enable`, `disable` or `unload`
+- **THEN** a `PluginAPI` for the plugin's own folder is passed to `onLoad`, then to `onEnable`, `onDisable` or `onUnload` when `_action` is `enable`, `disable` or `unload`
 - **AND** the result is `{ legacy: true, name, message: "Legacy plugin loaded with full API" }`
 
 ### Requirement: Lifecycle plugin API
@@ -59,19 +67,19 @@ Permissions SHALL be trimmed, lowercased and de-duplicated. A missing or empty l
 - **THEN** the call fails with `Plugin <name> is unrestricted. Enable in Settings.`
 
 #### Scenario: Approval from declared permissions
-- **WHEN** the agent calls a plugin that declares `write`, `unrestricted`, `command`, `audit:write`, `agent:invoke` or `task:create`
+- **WHEN** the agent calls a plugin that declares `write`, `network`, `unrestricted`, `command`, `audit:write`, `agent:invoke` or `task:create`
 - **THEN** the call pauses for approval, and a plugin whose permissions are all read-only does not
 
 ### Requirement: List plugins
-`GET /api/plugins` SHALL return a JSON array of the loaded plugins, each `{ name, description, parameters, permissions, restricted, isDefault }`, where `restricted` is true unless permissions include `unrestricted` and `isDefault` is true for the five default plugins. Disabled plugins MUST NOT appear.
+`GET /api/plugins` SHALL return a JSON array of the loaded plugins, each `{ name, description, parameters, permissions, restricted, isDefault, bundled }`, where `restricted` is true unless permissions include `unrestricted` and `isDefault` is true for the five default plugins, and `bundled` is true for every plugin that ships with YodaMan. Disabled plugins MUST NOT appear.
 
 #### Scenario: Bundled list
 - **WHEN** a fresh install calls `GET /api/plugins`
 - **THEN** the array holds `CodeTrooper`, `Droid-Sweep`, `Grand-Inquisitor`, `graphify`, `lightsaber` and `holocron-vr`
-- **AND** `isDefault` is true for all but `holocron-vr`
+- **AND** `bundled` is true for all, and `isDefault` for all but `holocron-vr`
 
 ### Requirement: Upload a plugin
-`POST /api/plugins` SHALL accept one multipart file in field `plugin`, a `.js` or `.zip` whose name matches `^[a-zA-Z0-9_-]+\.(js|zip)$`. It MUST be refused with 403 unless the `allowPluginUploads` setting (env `YODAMAN_ALLOW_PLUGIN_UPLOADS`) is on, and an upload MUST NOT replace an existing plugin file or take an installed plugin's name. A refused file name MUST get 400 code `invalid_plugin`, and a taken file or plugin name 409 code `plugin_exists`, whether the file is a `.js` or a `.zip`.
+`POST /api/plugins` SHALL accept one multipart file in field `plugin`, a `.js` or `.zip` whose name matches `^[a-zA-Z0-9_-]+\.(js|zip)$`. It MUST be refused with 403 unless the `allowPluginUploads` setting (env `YODAMAN_ALLOW_PLUGIN_UPLOADS`) is on, and an upload MUST NOT replace an existing plugin file or take an installed plugin's name.
 
 #### Scenario: Uploads off
 - **WHEN** uploads are disabled
@@ -86,6 +94,14 @@ Permissions SHALL be trimmed, lowercased and de-duplicated. A missing or empty l
 - **THEN** the uploaded and extracted files are removed and the answer is 400 `{ error, code: "invalid_plugin" }`
 - **AND** a request with no file gets 400 `{ error: "No file uploaded", code: "no_file" }`
 
+#### Scenario: Where it goes
+- **WHEN** an upload is accepted
+- **THEN** its file is in `plugins/` in the data folder, so upgrades keep it, and nothing is written to the install folder
+
+#### Scenario: Refused file name
+- **WHEN** the file name does not match, as a `.js` or a `.zip`
+- **THEN** the answer is 400 code `invalid_plugin`
+
 #### Scenario: Name taken
 - **WHEN** the upload is named `graphify.js`, or its plugin is named like an installed or disabled one
 - **THEN** the answer is 409 code `plugin_exists` and nothing is installed
@@ -96,14 +112,18 @@ Permissions SHALL be trimmed, lowercased and de-duplicated. A missing or empty l
 - **AND** a `permissions` array from a `plugin.json` in the archive is written into the plugin source, and an archive with no `.js` fails with `No .js plugin file found in the zip archive`
 
 ### Requirement: Delete a plugin
-`DELETE /api/plugins/:name` SHALL delete a loaded or disabled plugin's file from `plugins/`, drop it from the loaded set and from the disabled list. The five default plugins `graphify`, `Grand-Inquisitor`, `CodeTrooper`, `Droid-Sweep` and `lightsaber` MUST NOT be deletable.
+`DELETE /api/plugins/:name` SHALL delete a loaded or disabled plugin's file from `plugins/` in the data folder, drop it from the loaded set and from the disabled list. A bundled plugin MUST NOT be deletable: its file is part of the app, and removing it breaks a signed bundle.
 
 #### Scenario: Default plugin
 - **WHEN** a client deletes `graphify`
 - **THEN** the answer is 403 `{ error: "graphify is a default plugin and cannot be removed", code: "mandatory_plugin" }`
 
+#### Scenario: Bundled plugin that is not a default
+- **WHEN** a client deletes `holocron-vr`, loaded or disabled
+- **THEN** the answer is 403 `{ error: "holocron-vr comes with YodaMan and cannot be removed, only disabled", code: "mandatory_plugin" }`
+
 #### Scenario: Deleted
-- **WHEN** a client deletes a loaded or disabled non-default plugin
+- **WHEN** a client deletes a loaded or disabled plugin the user added
 - **THEN** its file is removed and the answer is `{ message: "Plugin deleted" }`
 
 #### Scenario: Unknown
@@ -111,7 +131,7 @@ Permissions SHALL be trimmed, lowercased and de-duplicated. A missing or empty l
 - **THEN** the answer is 404 `{ error: "Plugin not found", code: "plugin_not_found" }`
 
 ### Requirement: Enable and disable
-`POST /api/plugins/:name/disable` SHALL add the name to the disabled list, call the plugin's `onDisable` when it has one, unload it and save `plugins.json` in the data folder as `{ "disabled": [...] }`. `POST /api/plugins/:name/enable` SHALL remove it from that list, save, and reload plugins. The defaults MUST NOT be disabled.
+`POST /api/plugins/:name/disable` SHALL add the name to the disabled list, call `onDisable` when it is a lifecycle plugin that has one, unload it and save `plugins.json` in the data folder as `{ "disabled": [...] }`. `POST /api/plugins/:name/enable` SHALL remove it from that list, save, and reload plugins. The defaults MUST NOT be disabled. `GET /api/plugins/disabled` SHALL return the disabled names as a JSON array.
 
 #### Scenario: Disable
 - **WHEN** a client disables `holocron-vr`
@@ -125,6 +145,10 @@ Permissions SHALL be trimmed, lowercased and de-duplicated. A missing or empty l
 - **WHEN** a client enables a disabled plugin
 - **THEN** the answer is `{ message: "Plugin <name> enabled", name, enabled: true }`
 - **AND** a name that is neither loaded nor disabled gets 404 `Plugin not found` with code `plugin_not_found`
+
+#### Scenario: Failing onDisable hook
+- **WHEN** a plugin's `onDisable` throws
+- **THEN** the failure is logged, and the plugin is still unloaded and disabled
 
 #### Scenario: Disabled list survives restart
 - **WHEN** the runtime starts and `plugins.json` holds `disabled`
@@ -202,11 +226,15 @@ The `graphify` plugin SHALL declare `read` and `search` and run one Graphify act
 - **AND** a plugin with only read-style permissions gets `null`
 
 ### Requirement: Plugin smoke gate
-`npm run test:plugins` (`scripts/plugin-smoke.js`) SHALL post each chat-invokable plugin's phrase to `POST /api/agent/task` and MUST fail if the stream contains `response_truncated` or no `"type":"tool_start"` event. It SHALL skip with exit 0 when Ollama at `127.0.0.1:11434` is unreachable.
+`npm run test:plugins` (`scripts/plugin-smoke.js`) SHALL post each chat-invokable plugin's phrase to `POST /api/agent/task` and MUST fail if the stream contains `response_truncated` or no `"type":"tool_start"` event. It SHALL skip with exit 0 when Ollama is unreachable at its configured address.
 
 #### Scenario: Own runtime
 - **WHEN** nothing answers on `YODAMAN_SMOKE_URL` (default `http://127.0.0.1:<YODAMAN_SMOKE_PORT or 3098>`)
 - **THEN** it starts `server.js` on that port, waits up to 45 seconds for `/api/health`, and stops it afterwards
+
+#### Scenario: Workspace under test
+- **WHEN** `YODAMAN_SMOKE_PROJECT` (default: the folder that holds the YodaMan repository) is not a registered workspace
+- **THEN** the gate fails with `<path> is not a registered YodaMan workspace. Register it, or set YODAMAN_SMOKE_PROJECT to one that is.`
 
 #### Scenario: Non-chat plugin skipped
 - **WHEN** a plugin has no `Chat usage:` and a capability label, like holocron-vr
@@ -217,7 +245,7 @@ The `graphify` plugin SHALL declare `read` and `search` and run one Graphify act
 - **THEN** it is retried once, and if the runtime has gone away the run aborts
 
 ### Requirement: Plugins page
-The Plugins page SHALL list the loaded plugins as cards with their permissions and parameter names, offer **Install Plugin** for a `.js` or `.zip`, a refresh button, a delete button on every card except the five defaults (`isDefault`), and a **Docs** view that renders the authoring guide in place with a way back.
+The Plugins page SHALL list the loaded plugins as cards with their permissions and parameter names, offer **Install Plugin** for a `.js` or `.zip`, a refresh button, a delete button on every card that is not `bundled`, a Disable button on every card that is not `isDefault`, an Enable button for each disabled plugin, and a **Docs** view that renders the authoring guide in place with a way back.
 
 #### Scenario: Upload feedback
 - **WHEN** an upload fails

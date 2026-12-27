@@ -20,4 +20,4 @@
 - [x] 5.2 Docs checked against the code
 - [x] 5.4 Every requirement read against the code by independent reviewers; each mismatch fixed with a test, or the spec corrected
 - [x] 5.5 Packages are built in `website/downloads/`, tested from the zip users get, with a test for the clean-up
-- [ ] 5.3 `release:verify` exits 0 on the built packages
+- [x] 5.3 `release:verify` exits 0 on the built packages

@@ -62,7 +62,7 @@ Before the database or config is first written, the system SHALL create the data
 - **THEN** the route logs `projects_list_ctx_failed` and returns one `indexed: false` entry per watched directory
 
 #### Scenario: Temp workspace filtered
-- **WHEN** a path sits directly in the OS temp folder and its folder name starts with `yodaman-graph-studio-`, `yodaman-graphify-service-`, `yodaman-graph-doctor-`, `yodaman-docs-`, `yodaman-audit-test-` or `yodaman-test-`
+- **WHEN** a path is in the OS temp folder, at any depth, and a folder in it has one of YodaMan's own temp names, such as `yodaman-test-` or `yodaman-approval-`
 - **THEN** it is never listed, and loading the config removes it from `watchedDirectories` and saves the file
 
 ### Requirement: Register a workspace
@@ -221,7 +221,7 @@ The system SHALL watch every registered workspace with chokidar (depth 3, initia
 - **AND** the delay is `YODAMAN_WATCH_DEBOUNCE_MS`, default 1500 ms
 
 #### Scenario: Ignored change
-- **WHEN** a file changes under `node_modules/`, `graphify-out/` or any other ignored directory inside the workspace
+- **WHEN** an installer, archive, database, log or editor swap file (`IGNORED_FILE` in `shared/ignoredPaths.js`) changes, or a file changes under `node_modules/`, `graphify-out/` or any other ignored directory inside the workspace
 - **THEN** it raises no event, and the watch root itself is never ignored
 
 #### Scenario: Shutdown
@@ -229,12 +229,16 @@ The system SHALL watch every registered workspace with chokidar (depth 3, initia
 - **THEN** the active `ctx index` process is killed, running ctx processes get SIGTERM, and all watchers and timers are closed
 
 ### Requirement: Startup sync
-At startup the server SHALL watch each directory in `config.json` whether or not ctx works, then read `ctx list --json`, add and watch every ctx project not removed or already watched, and save the config when it changed. A failure MUST be logged as `startup_sync_failed` and not stop the server. An unreadable `config.json` MUST NOT be overwritten.
+At startup the server SHALL watch each directory in `config.json` whether or not ctx works, then read `ctx list --json`, add and watch every ctx project not removed or already watched whose folder exists and is not a temporary one, and save the config when it changed. A failure MUST be logged as `startup_sync_failed` and not stop the server. An unreadable `config.json` MUST NOT be overwritten.
 
 #### Scenario: New ctx project found
 - **WHEN** ctx lists `/w/other`, which is neither watched nor removed
 - **THEN** it is added and saved, `config_synced_from_ctx` is logged, and it is not indexed again
 - **AND** a Graphify graph is built if it has none, one project at a time
+
+#### Scenario: Deleted or temporary ctx project
+- **WHEN** ctx lists a folder that no longer exists, or one under the system temp folder
+- **THEN** it is not added, watched or built
 
 #### Scenario: Counts for health
 - **WHEN** the sync finishes
@@ -273,3 +277,10 @@ Search hits and graph nodes that name a file SHALL be kept only while the file e
 - **WHEN** a relative file is checked against a project
 - **THEN** it exists when `<project>/<file>` exists
 - **AND** an absolute file is checked as given
+
+### Requirement: An unreadable config is never overwritten
+While `config.json` exists but cannot be parsed, adding, moving and removing a workspace SHALL answer 500 with `code` `config_unreadable` and leave the file as it is.
+
+#### Scenario: Add a workspace
+- **WHEN** `config.json` holds a syntax error and a client posts to `/api/projects`
+- **THEN** the answer is 500 `config_unreadable`, and the file is byte for byte the same

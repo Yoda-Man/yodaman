@@ -67,7 +67,7 @@ A review of the agent, the interface, the tests and the docs against YodaMan's o
 - **The interface is tested by using it.** Tests in `tests/ui/` click through the real components, and `src/` has its own coverage floor.
 - **YodaMan sets the context window itself**: `OLLAMA_CONTEXT_LENGTH`, or 8192 tokens, on every call. Ollama's own default can be 4,096.
 - **A new release gate, `npm run test:agent`,** asks the real local model questions with known answers. Every earlier gate passed while the agent retrieved the wrong files.
-- **The coverage floor is what the tests really cover** (75% statements, was 62%), and `audit:prod` fails on moderate advisories.
+- **The coverage floor is what the tests really cover** (75% of statements outside `src/`, was 62%), and `audit:prod` fails on moderate advisories.
 - **The docs are checked against the code** for routes, error codes, environment variables and links. `docs/api/api.md` lists every error code.
 
 ## [0.6.7] - 2026-11-21

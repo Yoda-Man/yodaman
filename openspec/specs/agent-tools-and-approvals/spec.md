@@ -59,6 +59,10 @@ Every path a tool touches SHALL resolve inside an allowed root: the runtime's wo
 - **WHEN** a path, or a symlink inside a workspace, resolves outside every allowed root
 - **THEN** the tool throws `Path is outside allowed workspaces: <path>`
 
+#### Scenario: Graphify plugin
+- **WHEN** the agent calls the `graphify` plugin with a `path` outside every allowed root
+- **THEN** it throws `Path is outside allowed workspaces: <path>` and Graphify does not run
+
 #### Scenario: New file
 - **WHEN** `writeFile` targets a file that does not exist yet
 - **THEN** containment is checked on the nearest existing parent with the missing tail appended
@@ -69,6 +73,10 @@ Every path a tool touches SHALL resolve inside an allowed root: the runtime's wo
 #### Scenario: Missing file
 - **WHEN** `readFile` or `applyPatch` names a file that does not exist
 - **THEN** it throws `File not found: <filePath>`
+
+#### Scenario: Start line past the end
+- **WHEN** `readFile` gets a `startLine` beyond the last line
+- **THEN** it throws `<filePath> has <n> lines; startLine <startLine> is past the end.`
 
 #### Scenario: Patch does not match once
 - **WHEN** `oldText` is absent, occurs more than once, or either text is not a string
@@ -89,6 +97,10 @@ Every path a tool touches SHALL resolve inside an allowed root: the runtime's wo
 - **WHEN** the command contains `; & | $ > <`, a backtick or a newline
 - **THEN** it throws ``Command blocked by policy: shell operators (; & | ` $ > <) are not permitted. Run one command at a time.``
 - **AND** `rm`, `/tmp/x` and `node -e ...` are refused as not allowlisted, a path, or `executes inline source`
+
+#### Scenario: Inline source in any spelling
+- **WHEN** the command is `node --eval=1`, `node -pe 1`, `node --import=data:...` or `python -cprint(1)`
+- **THEN** it is refused as `executes inline source`
 
 #### Scenario: Working directory
 - **WHEN** the model calls `executeCommand` without `cwd` while a workspace is selected
@@ -154,7 +166,7 @@ A plugin's permissions SHALL be lower-cased, de-duplicated and checked against a
 
 #### Scenario: Workspace parameter filled in
 - **WHEN** the model calls a plugin that declares `workspacePath`, `projectPath` or `projectRoot` and leaves it empty
-- **THEN** the engine fills it with the active workspace after approval and before the call
+- **THEN** the engine fills it with the active workspace before the approval, so the reviewer sees it
 
 ### Requirement: Approval gate
 Every tool call that needs approval SHALL pass through `awaitApproval`, the single gate for model-requested and directly routed writes. The task MUST pause with status `awaiting_approval` and emit an `awaiting_approval` event, and the tool MUST NOT run until a decision arrives.
@@ -182,6 +194,10 @@ The approval SHALL show what the file will contain if approved, not just the arg
 #### Scenario: Unpredictable patch
 - **WHEN** `oldText` occurs zero or several times
 - **THEN** `newContent` is `null` rather than a guessed diff
+
+#### Scenario: Lines that did not change
+- **WHEN** a change inserts one line at the top of a file
+- **THEN** the diff shows one added line, and every other line as unchanged
 
 #### Scenario: Chat card
 - **WHEN** Chat receives `awaiting_approval`
@@ -233,7 +249,7 @@ When a workspace is selected and the call names a file, the gate SHALL attach th
 `npm run test:approval` (`scripts/approval-smoke.js`) SHALL drive the real agent and prove a write pauses and a rejection leaves the file untouched. `npm run test:tools` (`scripts/tools-smoke.js`) SHALL prove `ctx`, `graphify`, `openspec` and `ollama` start and that Graphify builds a real graph. Both MUST exit 1 on failure.
 
 #### Scenario: Approval smoke
-- **WHEN** Ollama answers at `127.0.0.1:11434` and an indexed, non-temporary workspace exists
+- **WHEN** Ollama answers at its configured address and an indexed, non-temporary workspace exists
 - **THEN** the script starts `server.js` on port 3097 (or `YODAMAN_SMOKE_PORT`, or uses `YODAMAN_SMOKE_URL`), asks the agent to replace `.yodaman-approval-smoke/sentinel.txt`, rejects the proposal, and checks the file at the pause and after rejection
 
 #### Scenario: Write escapes the gate

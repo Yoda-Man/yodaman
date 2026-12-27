@@ -94,9 +94,9 @@ Each tool SHALL carry an `installUrl` and a per-platform `installHint`. The ctx 
 - **THEN** that check reports `ok: null` and its name is in `pending`, not `degraded`
 
 #### Scenario: Context window advisory
-- **WHEN** the Ollama context probe fails
+- **WHEN** the Ollama context probe throws
 - **THEN** `contextWindow` is `null` and the rest of the report is unchanged
-- **AND** otherwise it is `{ declared, configured, effective, small, advice }`, where `configured` and `effective` come from `OLLAMA_CONTEXT_LENGTH` in the Homebrew Ollama plist, else in the runtime's environment, and `small` is true below 8192 or when unset
+- **AND** otherwise it is `{ declared, configured, effective, small, managed, advice }`, where `configured` comes from `OLLAMA_CONTEXT_LENGTH` in the Homebrew Ollama plist, else in the runtime's environment, `effective` is that or 8192 when unset (YodaMan names the window in every call), `declared` is null when Ollama cannot be reached, and `small` is true below 8192
 - **AND** the probe is cached for 5 minutes per model and configured value, so a change made with `POST /api/ollama/context` is reported by the next `/api/health`
 
 #### Scenario: Logging transitions only
@@ -113,7 +113,7 @@ Each tool SHALL carry an `installUrl` and a per-platform `installHint`. The ctx 
 #### Scenario: Folder not indexed by ctx
 - **WHEN** `path` is an existing folder that `ctx list` does not know
 - **THEN** the response is `{ status: "healthy", name, path, ctxManaged: false }`
-- **AND** a path that does not exist returns 404 `{ error: "Path not found", status: "missing" }`, and a missing `path` returns 400 with code `invalid_path`
+- **AND** a path that does not exist returns 404 `{ error: "Path not found", code: "path_missing", status: "missing" }`, and a missing `path` returns 400 with code `invalid_path`, and any other failure is 500 with code `check_failed`
 
 #### Scenario: Indexed folder
 - **WHEN** the path matches a ctx project

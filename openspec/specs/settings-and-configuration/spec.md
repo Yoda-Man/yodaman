@@ -125,7 +125,7 @@ Every setting SHALL be overridable by `YODAMAN_` plus its name in upper snake ca
 #### Scenario: Inspect
 - **WHEN** `GET /api/ollama/context` is called
 - **THEN** it returns `{ managed, manager, plistPath, configured, recommended: 32768, allowed }`, with `manager` `brew` or `unknown`
-- **AND** `configured` comes from the runtime's `OLLAMA_CONTEXT_LENGTH`, else from the plist
+- **AND** `configured` comes from the plist, else from the runtime's `OLLAMA_CONTEXT_LENGTH`
 
 #### Scenario: Value not allowed
 - **WHEN** `tokens` is 4096
@@ -133,12 +133,12 @@ Every setting SHALL be overridable by `YODAMAN_` plus its name in upper snake ca
 
 #### Scenario: Not managed by Homebrew
 - **WHEN** the plist does not exist
-- **THEN** the answer is 409 with a message telling the user to set `OLLAMA_CONTEXT_LENGTH=<tokens>` where Ollama runs and restart it
+- **THEN** the answer is 409 with a message telling the user to start YodaMan with `OLLAMA_CONTEXT_LENGTH=<tokens>`
 
 #### Scenario: Dashboard offers the fix only when it can apply it
 - **WHEN** `/api/health` reports a small `contextWindow`
 - **THEN** the Dashboard shows **Set 32,768 & restart Ollama** only when `contextWindow.managed` is true
-- **AND** otherwise it says to set `OLLAMA_CONTEXT_LENGTH=32768` where Ollama runs, then restart it
+- **AND** otherwise it says `Start YodaMan with OLLAMA_CONTEXT_LENGTH=32768 to raise it.`
 
 #### Scenario: Apply and roll back
 - **WHEN** a valid value is applied

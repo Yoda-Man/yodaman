@@ -6,7 +6,7 @@ Stardust is YodaMan's wrapper around the OpenSpec CLI. It runs `openspec` as a s
 ## Requirements
 
 ### Requirement: OpenSpec CLI subprocess
-Stardust SHALL run the official `openspec` CLI as a child process and never reimplement it. It SHALL use the `openspec` found on PATH and fall back to `npx openspec`, caching the choice. Each run SHALL resolve to `{ stdout, stderr, code, success }` and MUST never reject.
+Stardust SHALL run the official `openspec` CLI as a child process and never reimplement it. It SHALL use the `openspec` found on PATH and fall back to `npx --no openspec`, which never downloads a package, caching the choice. Each run SHALL resolve to `{ stdout, stderr, code, success }` and MUST never reject. Standard input SHALL always be closed, so a question nobody can answer fails at once.
 
 #### Scenario: Timeout
 - **WHEN** a command runs longer than its timeout, 60 seconds by default
@@ -18,7 +18,11 @@ Stardust SHALL run the official `openspec` CLI as a child process and never reim
 
 #### Scenario: Commands
 - **WHEN** Stardust validates, archives, lists or initializes
-- **THEN** it runs `openspec validate <name>`, `openspec archive <name>`, `openspec list --json` (plus `--specs` for specs), or `openspec init <root> --tools <tools> --force` with the workspace as working directory
+- **THEN** it runs `openspec validate -- <name>`, `openspec archive --yes -- <name>` (the user has already confirmed, and a name is never read as an option), `openspec list --json` (plus `--specs` for specs), or `openspec init <root> --tools <tools> --force` with the workspace as working directory
+
+#### Scenario: Archive a change with spec deltas
+- **WHEN** a change with `ADDED Requirements` is archived
+- **THEN** its deltas are merged into `openspec/specs/` and the change moves to `openspec/changes/archive/`
 
 ### Requirement: Registered workspaces only
 Every `/api/stardust/*` route and the `/api/stardust/live` WebSocket SHALL take its workspace from `projectRoot`, in the query or the JSON body. A given `projectRoot` MUST be a registered workspace; an omitted one SHALL mean the runtime's working directory. Every error answer SHALL be `{ error, code }`.
@@ -39,7 +43,7 @@ Every `/api/stardust/*` route and the `/api/stardust/live` WebSocket SHALL take 
 - **THEN** it returns `{ installed, version, projectRootFound, projectMdPath, binary, errors, _debug }`, where `version` is the trimmed output of `openspec --version` (15-second timeout) and `projectMdPath` is the first path found
 
 #### Scenario: No version output
-- **WHEN** `openspec --version` prints nothing and fails
+- **WHEN** `openspec --version` fails and prints nothing
 - **THEN** `installed` is false and `errors` contains `Version check returned no output (exit code: <code>). Raw stderr: "<first 200 chars>"`
 
 #### Scenario: No projectRoot
@@ -47,7 +51,7 @@ Every `/api/stardust/*` route and the `/api/stardust/live` WebSocket SHALL take 
 - **THEN** the runtime's working directory is checked
 
 ### Requirement: Run an OpenSpec action
-`POST /api/stardust/run` SHALL accept `{ action, changeId, description, projectRoot, specs, tools }` and run `diagnose`, `validate`, `archive`, `list`, `init`, `install` or `propose`. It SHALL answer `{ success, stdout, stderr, exitCode }`, adding `diagnostics` for `diagnose`.
+`POST /api/stardust/run` SHALL accept `{ action, changeId, description, projectRoot, specs, tools }` and run `diagnose`, `validate`, `archive`, `list`, `init`, `install` or `propose`. It SHALL answer `{ success, stdout, stderr, exitCode }`, except `diagnose`, which answers `{ diagnostics }`.
 
 #### Scenario: Missing fields
 - **WHEN** `action` is missing, or `validate`, `archive` or `propose` has no `changeId`, or `init` has no `projectRoot`
@@ -84,10 +88,10 @@ The `propose` action SHALL create `openspec/changes/<changeId>/` with `proposal.
 
 #### Scenario: Unsafe name
 - **WHEN** `changeId` is `../x`
-- **THEN** the server answers 500 with `changeName must not contain path separators or ".."`
+- **THEN** the server answers 400 `invalid_change_name`
 
 ### Requirement: Architecture drift
-`GET /api/stardust/drift?projectRoot=<path>&minDependents=<n>` SHALL compare the specs with the knowledge graph. It SHALL report stale references, which are source paths a spec cites that the graph has never seen, and undocumented modules, which have at least `minDependents` dependents (default 2) and are cited by no spec.
+`GET /api/stardust/drift?projectRoot=<path>&minDependents=<n>` SHALL compare the specs with the knowledge graph. It SHALL report stale references, which are source paths a spec cites that are in neither the graph nor the workspace, and undocumented modules, which have at least `minDependents` dependents (default 2) and are cited by no spec. Prose files, tests and minified libraries MUST NOT count as modules.
 
 #### Scenario: Report fields
 - **WHEN** a graph exists
@@ -97,6 +101,10 @@ The `propose` action SHALL create `openspec/changes/<changeId>/` with `proposal.
 - **WHEN** a spec cites `SpecDrift.js` and the graph holds `backend/stardust/SpecDrift.js`
 - **THEN** the file counts as documented, not stale
 - **AND** `package.json`, `README.md`, `CHANGELOG.md`, `LICENSE.md`, `node_modules/` paths and `.md`, `.txt`, `.yaml`, `.yml` and `.lock` files are never counted as references
+
+#### Scenario: Not a stale reference
+- **WHEN** a spec cites a file that exists but is not code (`website/index.html`), one newer than the graph (also when cited by bare name), build output (`dist/index.html`), a suffix (`.d.ts`), a version (`cursor/1.2`) or a runtime (`Node.js`)
+- **THEN** it is not reported as stale
 
 #### Scenario: No specs
 - **WHEN** a graph exists but there are no specs
@@ -215,7 +223,7 @@ For every model-loop agent task with a workspace, the system SHALL build a brief
 
 #### Scenario: Brief content
 - **WHEN** a graph and specs exist
-- **THEN** the brief states the graph's file and edge counts (with `GRAPH IS STALE` when stale), the 5 busiest modules, the spec count and ids, drift counts, up to 5 undocumented hubs, and the `God Nodes` and `Surprising Connections` sections of `GRAPH_REPORT.md` within 1600 characters
+- **THEN** the brief states the graph's file and edge counts (with `GRAPH IS STALE` when stale), the 5 busiest modules, the spec count and the first 8 ids, drift counts, up to 5 undocumented hubs, and the `God Nodes` and `Surprising Connections` sections of `GRAPH_REPORT.md` within 1600 characters
 
 #### Scenario: Files named in the task
 - **WHEN** the task mentions `ToolBox.js` and the graph holds `backend/infrastructure/ToolBox.js`
@@ -236,9 +244,17 @@ The Stardust view SHALL show the selected workspace's change board, drift, compo
 - **WHEN** the user validates a change
 - **THEN** `POST /api/stardust/run` runs `validate`, which stores the result for the board, and the view also sends it with `PUT /api/stardust/validation/<name>` as `ok` or `error`
 
+#### Scenario: Archive asks first
+- **WHEN** the user archives a change
+- **THEN** the view asks `Archive "<name>"? Its spec changes will be merged into the main specs.` and does nothing unless confirmed
+
 #### Scenario: Draft Specs
 - **WHEN** the user presses Draft Specs on the Commands tab
 - **THEN** the view dispatches `yodaman:ask-agent` with `{ prompt: "Draft baseline specs", send: true }`
+
+#### Scenario: Another workspace
+- **WHEN** the user selects another workspace
+- **THEN** every board, form and result of the previous one is cleared, and the open tab stays open
 
 #### Scenario: Diagnostics actions
 - **WHEN** diagnostics show the CLI missing or the workspace uninitialized
