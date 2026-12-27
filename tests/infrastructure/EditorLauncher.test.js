@@ -21,17 +21,17 @@ describe('detectEditors', () => {
         const bin = path.join(home, 'bin');
         fs.mkdirSync(bin);
         fs.writeFileSync(path.join(bin, 'zed'), '');
-        saved.HOME = process.env.HOME;
         saved.PATH = process.env.PATH;
         saved.platform = Object.getOwnPropertyDescriptor(process, 'platform');
-        process.env.HOME = home;
+        // Not process.env.HOME: Jest gives tests a copy of it that os.homedir() never sees.
+        jest.spyOn(os, 'homedir').mockReturnValue(home);
         process.env.PATH = bin;
         Object.defineProperty(process, 'platform', { value: 'darwin' });
     });
 
     afterEach(() => {
         Object.defineProperty(process, 'platform', saved.platform);
-        process.env.HOME = saved.HOME;
+        os.homedir.mockRestore();
         process.env.PATH = saved.PATH;
         fs.rmSync(home, { recursive: true, force: true });
     });

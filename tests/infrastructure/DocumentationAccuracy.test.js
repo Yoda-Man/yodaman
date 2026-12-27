@@ -33,7 +33,7 @@ describe('Documentation accuracy', () => {
 
     const currentDocs = execSync("git ls-files '*.md'", { cwd: root, encoding: 'utf8' })
         .split('\n')
-        .filter(Boolean)
+        .filter((file) => file && fs.existsSync(path.join(root, file))) // moved but not yet committed
         .filter((file) => !HISTORICAL.some((rx) => rx.test(file)));
 
     const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
