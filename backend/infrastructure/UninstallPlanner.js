@@ -42,6 +42,7 @@ const DATA_FILE_LABELS = {
     'yodaman.db': 'Your task history and audit log',
     'sessions.json': 'Your chat sessions',
     'plugins.json': 'Your list of disabled plugins',
+    plugins: 'The plugins you added',
     'audit-log.json': 'Your audit log (fallback when SQLite is unavailable)',
     'audit-log.jsonl': 'Your audit log (fallback when SQLite is unavailable)',
     'task-history.json': 'Your task history (fallback when SQLite is unavailable)',
@@ -128,7 +129,7 @@ function buildUninstallPlan({
         // Reported so the user can see it was considered and deliberately kept.
         const specs = path.join(workspace, 'openspec');
         if (exists(specs)) {
-            protectedPaths.push({ path: specs, why: 'your specs — YodaMan only ever reads these' });
+            protectedPaths.push({ path: specs, why: 'your specs, which are never removed' });
         }
     }
 

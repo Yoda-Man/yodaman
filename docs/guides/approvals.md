@@ -20,7 +20,7 @@ on the read-only allowlist.
 | `graphifyQuery`, `graphifyExplain` | `specPropose`, `specArchive` |
 | `graphifyPath`, `graphifyAffected` | `specInit` |
 | `specDrift`, `specValidate`, `specDraft` | any tool not on the allowlist |
-| | any plugin declaring a mutating permission |
+| | any plugin declaring a permission that is not read-only |
 
 A tool added tomorrow is gated until someone deliberately adds it to the
 allowlist. That is the direction this fails in, on purpose.
@@ -28,10 +28,13 @@ allowlist. That is the direction this fails in, on purpose.
 ### Plugins
 
 Plugins are judged by the `permissions` they declare in their manifest. A plugin
-declaring `write`, `command`, `unrestricted`, `audit:write`, `agent:invoke`,
-`task:create`, or `filesystem:write` is gated. The bundled analysis plugins —
+runs unprompted only when every permission it declares is on the read-only list
+(`SAFE_PERMISSIONS`): `read`, `search`, `graphify:read`, `git:read`,
+`filesystem:read-selected`, `desktop:openFile`, `storage:indexeddb`,
+`upload:temp`, `speech` and `webxr`. Anything else, `network` included, pauses. The bundled analysis plugins —
 CodeTrooper, Droid-Sweep, Grand-Inquisitor, Lightsaber, Graphify — declare only
-`read` (Lightsaber and Graphify add `search`), so they run unprompted.
+`read` (Lightsaber and Graphify add `search`), so they run unprompted. Holocron VR
+declares `agent:invoke`, `audit:write` and `task:create`, so it pauses.
 
 Permissions are compared by exact match, never as substrings. An earlier version
 matched `audit:write` on the substring "write" and told users a read-only plugin

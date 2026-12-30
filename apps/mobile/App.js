@@ -34,6 +34,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { createYodaManClient } from './src/api/yodamanClient';
 import { driftRows, testCoverage } from './src/stardustView';
 import { hitPath } from '../../shared/searchHits';
+import { describeApproval } from '../../shared/yodamanClient';
 import { colors, fonts, radius, readout, statusColor } from './theme';
 import {
   EmptyState,
@@ -135,7 +136,7 @@ export default function App() {
       const list = Array.isArray(projectList) ? projectList : [];
       setProjects(list);
       if (!selectedProjectId && list.length) {
-        setSelectedProjectId(list[0].id || list[0].path || '');
+        setSelectedProjectId(list[0].path || '');
       }
       const readinessResult = await client.readiness();
       setReadiness(readinessResult);
@@ -150,7 +151,8 @@ export default function App() {
   }
 
   function parsePairingLink() {
-    run('Pairing link failed', async () => {
+    // Reads the link only; Connect is what finds out whether the runtime answers.
+    try {
       const value = runtimeUrl.trim();
       if (!value.startsWith('yodaman://pair')) {
         throw new Error('Paste a yodaman://pair link into the Runtime URL field first.');
@@ -163,7 +165,9 @@ export default function App() {
       }
       setRuntimeUrl(nextUrl);
       setPairingToken(nextToken);
-    });
+    } catch (error) {
+      Alert.alert('Pairing link failed', error.message);
+    }
   }
 
   function askYodaMan() {
@@ -266,8 +270,8 @@ export default function App() {
 
   function decideApproval(taskId, approved, label) {
     Alert.alert(
-      approved ? 'Approve write?' : 'Reject write?',
-      `${approved ? 'Approving' : 'Rejecting'} the proposed change to ${label}.`,
+      approved ? 'Approve?' : 'Reject?',
+      label,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -553,7 +557,8 @@ function ConnectTab(props) {
           <EmptyState text="No projects loaded. Connect first." />
         ) : (
           projects.map((project) => {
-            const id = project.id || project.path || '';
+            // The path: every route is scoped by it, not by Context Expert's own id.
+            const id = project.path || '';
             const active = selectedProjectId === id;
             return (
               <Pressable
@@ -787,21 +792,22 @@ function ApprovalsTab({ approvals, busy, onDecide, onLoad }) {
   return (
     <Section
       title="Approval gate"
-      hint="Every write the agent proposes stops here. Review the blast radius before deciding."
+      hint="Every action that can change something stops here. Review the blast radius before deciding."
     >
       <PrimaryButton busy={busy} disabled={busy} label="Refresh pending" onPress={onLoad} />
       {approvals.length === 0 ? (
         <EmptyState text="No pending approvals." />
       ) : (
         approvals.map((item) => {
-          const label = item.approval?.params?.filePath || item.taskId;
+          const { title: label, detail } = describeApproval(item.approval);
           const impact = item.approval?.impact;
           const coverage = testCoverage(impact);
           return (
             <HudFrame key={item.taskId} tone={colors.imperial}>
               <Text style={styles.itemTitle} numberOfLines={2}>{label}</Text>
               <Text style={styles.itemMeta} numberOfLines={3}>{item.task}</Text>
-              {impact ? (
+              {detail ? <Mono>{detail}</Mono> : null}
+              {impact?.available ? (
                 <>
                   <KeyValue label="Dependents" value={impact.impactedCount ?? '—'} />
                   <KeyValue
@@ -810,7 +816,9 @@ function ApprovalsTab({ approvals, busy, onDecide, onLoad }) {
                     tone={coverage.covered ? colors.jedi : colors.sith}
                   />
                 </>
-              ) : null}
+              ) : (
+                <KeyValue label="Blast radius" value={impact?.reason || 'unavailable'} />
+              )}
               <View style={styles.buttonRow}>
                 <View style={styles.flex}>
                   <SecondaryButton

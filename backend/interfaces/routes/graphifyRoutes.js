@@ -141,7 +141,7 @@ router.get('/graphify/status', (req, res) => {
         return jsonError(res, err.status || 400, err.message, err.code || 'invalid_path');
     }
 
-    res.json(graphifyService.freshness(dirPath, { scanSources: false }));
+    res.json(graphifyService.freshness(dirPath));
 });
 
 router.post('/graphify/build', (req, res) => {

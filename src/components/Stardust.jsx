@@ -114,8 +114,13 @@ const TABS = [
     { id: 'impact', icon: BarChart3, label: 'Impact' },
 ];
 
+/** Keyed by workspace, so nothing of the last one (console, typed name, late answers) reaches the next. */
 export default function Stardust({ selectedProject }) {
     const [tab, setTab] = useState('board');
+    return <StardustWorkspace key={selectedProject?.path || ''} selectedProject={selectedProject} tab={tab} setTab={setTab} />;
+}
+
+function StardustWorkspace({ selectedProject, tab, setTab }) {
 
     const effectiveCwd = selectedProject?.path || '';
     const { snapshot, activity, connected } = useStardustLive(effectiveCwd);
@@ -154,7 +159,7 @@ export default function Stardust({ selectedProject }) {
         if (!file) return;
         setFocus(prev => ({ file, nonce: prev.nonce + 1 }));
         setTab('compose');
-    }, []);
+    }, [setTab]);
 
     const clearFocus = useCallback(() => setFocus({ file: null, nonce: 0 }), []);
 
@@ -183,6 +188,8 @@ export default function Stardust({ selectedProject }) {
     // ── Command runner ──
 
     const runAction = async (action, extra = {}) => {
+        // Archiving rewrites the main specs, and the CLI is run with --yes: this is the question it skips.
+        if (action === 'archive' && !window.confirm(`Archive "${extra.changeId || changeId}"? Its spec changes will be merged into the main specs.`)) return undefined;
         setRunning(true);
         setCurrentAction(action);
         appendConsole(`\n── ${action.toUpperCase()} ──`, 'info');
@@ -347,6 +354,8 @@ export default function Stardust({ selectedProject }) {
 
                 {tab === 'drift' && (
                     <SpecDriftPanel
+                        // Keyed by workspace, like its siblings: a late answer for the last one is dropped.
+                        key={effectiveCwd}
                         projectRoot={effectiveCwd}
                         drift={pipeline.drift}
                         loading={pipelineLoading}
@@ -359,7 +368,7 @@ export default function Stardust({ selectedProject }) {
                     <ComposePanel
                         projectRoot={effectiveCwd}
                         // Remount on each handoff so the same file opened twice still composes.
-                        key={`compose-${focus.nonce}`}
+                        key={`compose-${effectiveCwd}-${focus.nonce}`}
                         focusFile={focus.file || ''}
                         onOpenFile={openFile}
                     />
@@ -376,6 +385,7 @@ export default function Stardust({ selectedProject }) {
 
                 {tab === 'trace' && (
                     <SearchTrace
+                        key={effectiveCwd}
                         projectRoot={effectiveCwd}
                         focusFile={focus.file}
                         onOpenFile={openFile}
@@ -411,7 +421,7 @@ export default function Stardust({ selectedProject }) {
                 )}
 
                 {tab === 'impact' && (
-                    <ImpactAnalysisTab projectRoot={effectiveCwd} />
+                    <ImpactAnalysisTab key={effectiveCwd} projectRoot={effectiveCwd} />
                 )}
             </div>
         </div>

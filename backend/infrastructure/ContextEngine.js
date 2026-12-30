@@ -2,18 +2,11 @@ const { spawn } = require('child_process');
 const crypto = require('crypto');
 const path = require('path');
 const dependencyChecker = require('./DependencyChecker');
-const { stripCliNoise, summarizeCliError } = require('./CliOutput');
 const logger = require('./Logger');
 
 // `ctx list` is a process spawn, so its answer is cached. Short TTL: a workspace
 // indexed mid-session should become scopeable without a restart.
 const PROJECT_CACHE_TTL_MS = 60_000;
-
-// argv and environment share ARG_MAX (1MB on macOS, and per-entry limits are
-// lower on Linux). A prompt past this would make the spawn fail with E2BIG —
-// a crash rather than a degraded answer — so it is refused here with a clear
-// message instead. ConversationBuffer's job is to keep prompts well under it.
-const MAX_PROMPT_CHARS = 120_000;
 
 /**
  * ContextEngine (Infrastructure Layer)
@@ -151,60 +144,6 @@ class ContextEngine {
     }
 
     /**
-     * One `ctx ask` round trip.
-     *
-     * Two things the raw execute() call sites kept getting wrong:
-     *   - `-p` was never passed, so every question was answered against every
-     *     indexed project at once. On this machine that is 38,000 chunks across
-     *     seven repositories for a question about one file.
-     *   - Nothing bounded the prompt, so a long task could exceed ARG_MAX and
-     *     turn the next spawn into a crash.
-     */
-    async ask(prompt, { project, topK, timeoutMs } = {}) {
-        const text = String(prompt || '');
-        if (text.length > MAX_PROMPT_CHARS) {
-            throw new Error(`Prompt is ${text.length} characters, over the ${MAX_PROMPT_CHARS} limit for a single ctx invocation. It must be compacted before sending.`);
-        }
-
-        const args = ['ask'];
-        if (project) {
-            const name = await this.projectName(project);
-            if (name) {
-                args.push('-p', name);
-            } else {
-                // Not indexed yet. Asking unscoped beats asking a same-named
-                // stranger, but it is not the workspace's own context: say so.
-                logger.warn('ctx_project_not_indexed', { project, hint: 'Run Sync Repository to index this workspace.' });
-            }
-        }
-        if (topK) args.push('-k', String(topK));
-        args.push('--', text);
-
-        try {
-            return await this.execute(args, { timeoutMs });
-        } catch (err) {
-            // ctx can die partway through generating an answer and still have
-            // written useful output. Observed with ctx 1.4.0 + qwen3.5:9b: as soon
-            // as the model begins emitting a tool call, ctx's stream handler throws
-            //   "Failed to connect to Ollama server: Cannot read properties of
-            //    undefined (reading 'content')"
-            // and exits 1 — after the first sentence has already reached stdout. A
-            // plain prose question over the same project exits 0, so this is ctx's
-            // stream parsing rather than Ollama being unreachable.
-            //
-            // Throwing away a partial answer makes that look like a total failure.
-            // Salvage whatever was generated and let the caller decide.
-            const salvaged = err?.partialOutput;
-            if (salvaged && salvaged.trim()) {
-                const reason = summarizeCliError(err.message);
-                logger.warn('ctx_partial_answer_salvaged', { reason, salvagedChars: salvaged.length });
-                return { output: salvaged, code: err.exitCode ?? 1, partial: true, error: reason };
-            }
-            throw err;
-        }
-    }
-
-    /**
      * Executes a command on the ctx CLI.
      * @param {string[]} args - Arguments to pass to the CLI.
      * @returns {Promise<{output: string, code: number}>}
@@ -246,11 +185,7 @@ class ContextEngine {
                 if (code === 0 || (args.includes('--json') && output)) {
                     finish(() => resolve({ output, code }));
                 } else {
-                    // Carry what was written before the failure. ctx can crash after
-                    // streaming part of an answer, and the caller is better placed
-                    // than this method to judge whether a partial answer is usable.
                     const failure = new Error(error || `CLI command failed with code ${code}`);
-                    failure.partialOutput = output;
                     failure.exitCode = code;
                     finish(() => reject(failure));
                 }
@@ -296,7 +231,5 @@ class ContextEngine {
 
 
 const contextEngine = new ContextEngine();
-contextEngine.stripCliNoise = stripCliNoise;
 
 module.exports = contextEngine;
-module.exports.stripCliNoise = stripCliNoise;

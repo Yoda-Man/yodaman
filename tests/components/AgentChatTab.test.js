@@ -34,7 +34,7 @@ describe('AgentChatTab component contract', () => {
         expect(text).toContain('gitIntegration: false');
         expect(gitContext).toBeGreaterThan(-1);
         expect(gitIntegration).toBeGreaterThan(gitContext);
-        expect(text).toContain('<GitPanel project={selectedProject} />');
+        expect(text).toContain('<GitPanel key={selectedProject?.path} project={selectedProject} />');
     });
 
     test('shows workspace-aware Holocron VR control only for the loaded plugin', () => {
@@ -69,7 +69,7 @@ describe('AgentChatTab component contract', () => {
         expect(text).toContain('Scoped to: {selectedProject.name}');
         expect(text).toContain('searchRequest={searchRequest}');
         expect(text).toContain('normalizeMessages');
-        expect(text).toContain('if (restored.length > 0) setMessages(restored)');
+        expect(text).toContain('if (isCurrent() && restored.length > 0) setMessages(restored)');
     });
 
     test('handles every event type the agent engine can emit', () => {

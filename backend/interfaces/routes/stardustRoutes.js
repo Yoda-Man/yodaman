@@ -237,9 +237,7 @@ router.post('/stardust/run', async (req, res) => {
             stdout: result.stdout,
             stderr: result.stderr,
             exitCode: result.code,
-            // Include full diagnose result when action is 'diagnose'
-            ...(action === 'diagnose' && result._debug ? { diagnostics: result } : {}),
-            ...(action === 'diagnose' && !result._debug ? { diagnostics: result } : {}),
+            ...(action === 'diagnose' ? { diagnostics: result } : {})
         });
     } catch (err) {
         // proposeChange throws 400 invalid_change_name; anything else is ours.

@@ -47,12 +47,7 @@ const PORT = Number(process.env.YODAMAN_PORT || 3090);
 const HOST = process.env.YODAMAN_HOST || '127.0.0.1';
 const CONFIG_PATH = dataPaths.configPath();
 
-// Reflect loopback origins only. `cors()` sent Access-Control-Allow-Origin: *,
-// which let any website read API responses. See OriginPolicy for the rationale.
-app.use(cors({ origin: originPolicy.corsOrigin, credentials: true }));
-app.use(express.json());
-app.use(logger.requestId);
-app.use(logger.requestLogger);
+// First, so refused requests (bad JSON, a body over the limit) carry them too.
 // 'wasm-unsafe-eval' lets the page compile WebAssembly (Holocron's layout
 // engine) and nothing else: JavaScript eval stays forbidden. Without it the
 // engine failed with a CSP CompileError and Holocron fell back to its basic
@@ -68,6 +63,12 @@ app.use((req, res, next) => {
     next();
 });
 
+// Reflect loopback origins only. `cors()` sent Access-Control-Allow-Origin: *,
+// which let any website read API responses. See OriginPolicy for the rationale.
+app.use(cors({ origin: originPolicy.corsOrigin, credentials: true }));
+app.use(logger.requestId);
+app.use(logger.requestLogger);
+app.use(express.json());
 // --- Static File Serving ---
 const DIST_PATH = path.join(__dirname, 'dist');
 if (fs.existsSync(DIST_PATH)) {
@@ -84,6 +85,11 @@ app.set('port', PORT);
 app.use('/api', apiRoutes);
 
 app.use((err, req, res, _next) => {
+    // Malformed JSON or a body over the limit is the caller's mistake, not a crash here.
+    if (err.status >= 400 && err.status < 500) {
+        logger.warn('http_request_rejected', { requestId: req.id, method: req.method, path: req.originalUrl, status: err.status, reason: err.message });
+        return res.status(err.status).json({ error: err.message, requestId: req.id, code: 'invalid_request' });
+    }
     logger.error('http_unhandled_error', err, {
         requestId: req.id,
         method: req.method,
@@ -121,7 +127,7 @@ async function initialize() {
         logger.info('startup_dependency_ok', { dependency: 'graphify' });
     } catch (err) {
         healthState.graphify = { ok: false, message: err.message };
-        logger.error('startup_graphify_unavailable', err);
+        logger.warn('startup_dependency_missing', { dependency: 'graphify', reason: err.message });
     }
 
     // 2. CLI dependencies — checked via DependencyChecker, which handles the
@@ -196,11 +202,13 @@ async function initialize() {
         const cliPaths = cliData.projects.map(p => p.path);
 
         // Merge ctx projects into watched directories — ctx is the source of truth.
-        // New ctx projects are auto-added, watched and queued for indexing. Not
+        // New ctx projects are auto-added and watched. Not
         // over an unreadable config.json: saving would replace the user's
         // workspaces with ctx's list.
         const newProjects = configReadable
-            ? cliPaths.filter(p => !config.removedDirectories.includes(p) && !watchedDirectories.includes(p))
+            ? cliPaths.filter(p => !config.removedDirectories.includes(p) && !watchedDirectories.includes(p)
+                // ctx remembers deleted and temporary folders; neither is a workspace.
+                && fs.existsSync(p) && !apiRoutes.isGeneratedTempWorkspace(p))
             : [];
         watchedDirectories.push(...newProjects);
         newProjects.forEach(p => watcherService.setupWatcher(p));
@@ -210,12 +218,15 @@ async function initialize() {
             logger.info('config_synced_from_ctx', { projects: watchedDirectories.length, new: newProjects.length });
         }
 
-        // Auto-index newly discovered ctx projects (non-blocking — runs in parallel)
-        for (const p of newProjects) {
-            queueService.addToQueue(p);
-            graphifyService.build(p, { update: true }).catch(err =>
-                logger.error('startup_graphify_build_failed', err, { path: p }));
-        }
+        // ctx has indexed these already: indexing them again kept a first start
+        // busy for minutes per project. Only a missing graph is built, one at a time.
+        (async () => {
+            for (const p of newProjects) {
+                if (graphifyService.status(p).graphExists) continue;
+                await graphifyService.build(p, { update: true }).catch(err =>
+                    logger.error('startup_graphify_build_failed', err, { path: p }));
+            }
+        })();
 
         const activeCliPaths = new Set(cliPaths.filter(p => !config.removedDirectories.includes(p)));
         healthState.projects = watchedDirectories.length;

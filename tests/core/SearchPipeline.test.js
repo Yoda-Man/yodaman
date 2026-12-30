@@ -24,7 +24,9 @@ jest.mock('../../backend/infrastructure/GraphRanker', () => ({
     DEFAULT_WEIGHTS: { semantic: 0.5, proximity: 0.2, centrality: 0.15, specCoverage: 0.15 },
     rerank: jest.fn()
 }));
-jest.mock('../../backend/stardust/SpecDrift', () => ({ readSpecs: jest.fn(), extractReferences: jest.fn() }));
+jest.mock('../../backend/stardust/SpecDrift', () => ({
+    ...jest.requireActual('../../backend/stardust/SpecDrift'), readSpecs: jest.fn(), extractReferences: jest.fn()
+}));
 
 const toolBox = require('../../backend/infrastructure/ToolBox');
 const logger = require('../../backend/infrastructure/Logger');
@@ -244,4 +246,10 @@ describe('a workspace whose folder is gone', () => {
         expect(err.message).toMatch(/moved or deleted/);
         expect(toolBox.contextExpertSearch).not.toHaveBeenCalled();
     });
+});
+
+test('a spec that cites a file by the end of its path covers it, by whole folder names', () => {
+    const { citesFile } = require('../../backend/stardust/SpecDrift');
+    expect(citesFile('core/a.js', '/w/backend/core/a.js')).toBe(true);
+    expect(citesFile('ore/a.js', '/w/backend/core/a.js')).toBe(false);
 });

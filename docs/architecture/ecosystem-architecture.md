@@ -54,13 +54,13 @@ flowchart LR
 The runtime currently exposes:
 
 - `GET /api/projects` for indexed and watched projects.
-- `POST /api/projects` and `DELETE /api/projects` for project management.
+- `POST`, `PUT` and `DELETE /api/projects` for project management.
 - `POST /api/ask` for direct context questions, answered through the search pipeline for a registered workspace.
 - `POST /api/agent/task` for Server-Sent Events agent execution.
 - `POST /api/agent/approve` and `POST /api/agent/cancel` for human approval of agent actions and task cancellation.
 - `GET /api/search` for semantic search across code and docs (`/api/search/code` and `/api/search/docs` for one mode, `/api/search/stream` for the streamed Search view).
 - `GET /api/health`, `GET /api/status`, and `GET /api/check` for health and diagnostics.
-- `GET /api/plugins`, `POST /api/plugins`, and `DELETE /api/plugins/:name` for plugin management.
+- `GET /api/plugins`, `POST /api/plugins`, and `DELETE /api/plugins/:name` for plugin management. Plugins the user adds live in `plugins/` in the YodaMan data folder; the bundled ones cannot be deleted.
 - `GET /api/agent/tasks`, `GET /api/agent/tasks/:taskId/events`, and `GET /api/agent/pending-approvals` for persisted task timelines.
 - `GET /api/desktop/diagnostics` and `POST /api/pairing` for desktop and mobile companion flows.
 - WebSocket `/api/stardust/live` for live OpenSpec board updates.
@@ -116,7 +116,7 @@ Clients should treat the runtime API as the source of truth.
 The VS Code extension makes YodaMan present inside the editor. It provides:
 
 - An Activity Bar sidebar.
-- Command palette commands for checking and starting the runtime, asking about the workspace, running and cancelling agent tasks, semantic search, adding and reindexing workspaces, blast radius for a file, the Stardust change board and spec drift, runtime diagnostics, pending approvals, and plugins.
+- Command palette commands for checking and starting the runtime, asking about the workspace, running and cancelling agent tasks, semantic search, adding and reindexing workspaces, blast radius for a file, the Stardust change board and spec drift, runtime logs and diagnostics, clearing task history and the audit log, pending approvals, and plugins.
 - A `YodaMan` output channel.
 - Native VS Code diff review for agent approvals.
 

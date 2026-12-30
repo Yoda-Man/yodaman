@@ -86,7 +86,7 @@ function analyzeFile(projectPath, filePath, { depth = DEFAULT_DEPTH } = {}) {
     let stale;
     try {
         graph = graphifyService.readGraph(projectPath);
-        stale = Boolean(graphifyService.freshness(projectPath, { scanSources: false }).stale);
+        stale = Boolean(graphifyService.freshness(projectPath).stale);
     } catch (err) {
         logger.warn('impact_graph_unavailable', { path: projectPath, targetFile, reason: err.message });
         return { ...base, reason: 'no graph has been built for this workspace yet' };

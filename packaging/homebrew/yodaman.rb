@@ -11,8 +11,8 @@
 class Yodaman < Formula
   desc "Local-first workspace intelligence: semantic search, knowledge graph, spec drift"
   homepage "https://github.com/Yoda-Man/yodaman"
-  url "https://registry.npmjs.org/yodaman/-/yodaman-0.6.7.tgz"
-  sha256 "c146497da7ea8756ef40f1b7041455535a3eaf5e72c9adbdd623483992ac04fb"
+  url "https://registry.npmjs.org/yodaman/-/yodaman-0.6.8.tgz"
+  sha256 "91333403895d455b307676dcbdeffd47f59881e01733c7360ade9e2a11c34ad8"
   license "MIT"
 
   depends_on "node"

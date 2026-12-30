@@ -79,6 +79,14 @@ describe('the search pipeline boundary', () => {
         expect(spawn.test(toolBox.slice(0, start) + toolBox.slice(end))).toBe(false);
     });
 
+    test('nothing calls `ctx ask`, which retrieves on its own', () => {
+        // It embeds the whole prompt: two unrelated agent questions got the same
+        // three files. Search first, then ask LocalModel.
+        expect(offenders(/\[\s*['"]ask['"]|contextEngine\.ask\b/, [])).toEqual([]);
+        expect(code('backend/infrastructure/LocalModel.js')).toMatch(/\/api\/chat/);
+        expect(offenders(/\/api\/(chat|generate)\b/, ['backend/infrastructure/LocalModel.js'])).toEqual([]);
+    });
+
     test('Graphify ranking is applied only by the pipeline', () => {
         expect(offenders(/\.rerank\s*\(/, [PIPELINE, 'backend/infrastructure/GraphRanker.js'])).toEqual([]);
     });

@@ -24,6 +24,10 @@ describe('RestController Integration', () => {
             removedDirectories: []
         }, null, 2));
         router.loadConfig();
+        // Unit tests of the routes: never the real ctx or Ollama on this machine.
+        const dependencyChecker = require('../../backend/infrastructure/DependencyChecker');
+        jest.spyOn(dependencyChecker, 'detectOllamaContext').mockResolvedValue(null);
+        jest.spyOn(dependencyChecker, 'checkRunning').mockResolvedValue(true);
     });
 
     afterAll(() => {
@@ -131,8 +135,23 @@ describe('RestController Integration', () => {
         return res;
     }
 
+    test('an unreadable config.json is refused, not replaced by an empty one', async () => {
+        const good = fs.readFileSync(configPath(), 'utf8');
+        try {
+            fs.writeFileSync(configPath(), '{ "settings": { "x": 1 }, broken');
+            for (const [method, body] of [['post', { path: testConfigDir }], ['delete', { path: testConfigDir }], ['put', { path: testConfigDir, nextPath: testConfigDir }]]) {
+                const res = await invoke(method, '/projects', { body });
+                expect([res.statusCode, (res.body || res.payload)?.code]).toEqual([500, 'config_unreadable']);
+            }
+            expect(fs.readFileSync(configPath(), 'utf8')).toBe('{ "settings": { "x": 1 }, broken');
+        } finally {
+            fs.writeFileSync(configPath(), good);
+            router.loadConfig();
+        }
+    });
+
     test('DELETE /agent/tasks should clear task history', async () => {
-        agentEngine.recordTask('test-task-id', { task: 'test task' });
+        agentEngine.recordTask('test-task-id', { task: 'test task', status: 'completed' });
         expect(agentEngine.getTasks().length).toBeGreaterThan(0);
 
         const response = await invoke('delete', '/agent/tasks');
@@ -459,8 +478,9 @@ describe('RestController Integration', () => {
         }));
     });
 
-    test('POST /ask returns a local fallback answer when ctx ask fails', async () => {
-        const originalExecute = contextEngine.execute;
+    test('POST /ask returns a local fallback answer when the local model fails', async () => {
+        const localModel = require('../../backend/infrastructure/LocalModel');
+        const originalAsk = localModel.ask;
         const originalQuery = graphifyService.query;
         const originalReadReport = graphifyService.readReport;
         const originalSaveResult = graphifyService.saveResult;
@@ -476,9 +496,7 @@ describe('RestController Integration', () => {
                 removedDirectories: []
             }, null, 2));
             router.loadConfig();
-            contextEngine.execute = jest.fn(async () => {
-                throw new Error('ctx ask unavailable');
-            });
+            localModel.ask = jest.fn(async () => { throw new Error('model unavailable'); });
             graphifyService.query = jest.fn(async () => 'Graph node: publishMenu connects menu routes.');
             graphifyService.readReport = jest.fn(() => [
                 'Architecture summary mentions menu publishing.',
@@ -507,24 +525,38 @@ describe('RestController Integration', () => {
             });
 
             expect(response.statusCode).toBe(200);
-            expect(contextEngine.execute).toHaveBeenCalledWith(
-                expect.arrayContaining(['ask', '-p', '--']),
-                expect.objectContaining({ timeoutMs: expect.any(Number) })
-            );
-            expect(response.payload.answer).toContain('YodaMan could not reach ctx ask');
+            // The model is given what the pipeline found; it does not retrieve.
+            expect(localModel.ask).toHaveBeenCalledWith(expect.stringContaining('function publishMenu() {}'), { timeoutMs: 120000 });
+            const graphFailure = graphifyService.query;
+            graphifyService.query = jest.fn().mockRejectedValue(new Error('graphify timed out'));
+            const without = await invoke('post', '/ask', { body: { question: 'menu', projectId: workspace } });
+            expect(without.statusCode).toBe(200);   // a failed graph costs context, not the answer
+            expect(without.payload.answer).toContain('publishMenu');
+            graphifyService.query = graphFailure;
+            expect(response.payload.answer).toContain('The local model did not answer (model unavailable)');
             expect(response.payload.answer).toContain('publishMenu');
             expect(response.payload.answer).toContain('Graph node');
             expect(response.payload.answer).toContain('Top Nodes');
             expect(response.payload.answer).not.toContain('Community Hubs');
             expect(response.payload.answer).not.toContain('_COMMUNITY_Community');
         } finally {
-            contextEngine.execute = originalExecute;
+            localModel.ask = originalAsk;
             graphifyService.query = originalQuery;
             graphifyService.readReport = originalReadReport;
             graphifyService.saveResult = originalSaveResult;
             require('../../backend/infrastructure/ToolBox').contextExpertSearch = originalSearch;
             router.loadConfig();
             fs.rmSync(workspace, { recursive: true, force: true });
+        }
+    });
+
+    test('GET /plugins/disabled names what is switched off', async () => {
+        const { disabledPlugins } = require('../../backend/infrastructure/ToolBox');
+        disabledPlugins.add('off-tool');
+        try {
+            expect((await invoke('get', '/plugins/disabled')).payload).toContain('off-tool');
+        } finally {
+            disabledPlugins.delete('off-tool');
         }
     });
 
@@ -680,7 +712,9 @@ describe('RestController Integration', () => {
     });
 
     describe('plugin uploads add plugins, never replace or half-install them', () => {
-        const pluginsDir = path.resolve(__dirname, '../../plugins');
+        const bundledDir = path.resolve(__dirname, '../../plugins');
+        const pluginsDir = require('../../backend/infrastructure/DataPaths').userPluginsDir();
+        beforeAll(() => fs.mkdirSync(pluginsDir, { recursive: true }));
         const uploadHandler = () => {
             const layer = router.stack.find((l) => l.route?.path === '/plugins' && l.route.methods.post);
             return layer.route.stack.at(-1).handle;
@@ -705,7 +739,7 @@ describe('RestController Integration', () => {
         });
 
         test("an archive's main.js is installed under the archive's name, never over Holocron's", async () => {
-            const before = fs.readFileSync(path.join(pluginsDir, 'main.js'), 'utf8');
+            const before = fs.readFileSync(path.join(bundledDir, 'main.js'), 'utf8');
             const pluginName = `zipped-${process.pid}`;
             const zip = zipOf('main.js', `module.exports = { name: '${pluginName}', permissions: [], execute() {} };`);
             const installed = path.join(pluginsDir, `${path.basename(zip, '.zip')}.js`);
@@ -713,7 +747,7 @@ describe('RestController Integration', () => {
                 const res = await send(zip);
                 expect(res.payload).toEqual({ message: 'Plugin uploaded and loaded', name: path.basename(installed) });
                 expect(fs.existsSync(installed)).toBe(true);
-                expect(fs.readFileSync(path.join(pluginsDir, 'main.js'), 'utf8')).toBe(before);
+                expect(fs.readFileSync(path.join(bundledDir, 'main.js'), 'utf8')).toBe(before);
             } finally {
                 fs.rmSync(installed, { force: true });
                 fs.rmSync(zip, { force: true });
@@ -1202,25 +1236,23 @@ describe('RestController Integration', () => {
             }
         });
 
-        test('POST /ask accepts a workspace by folder name, searches through the pipeline and scopes ctx to it', async () => {
+        test('POST /ask accepts a workspace by folder name, and gives the model what the pipeline found', async () => {
             const search = jest.spyOn(searchPipeline, 'search');
-            const calls = [];
-            contextEngine.execute = jest.fn(async (args) => {
-                calls.push(args);
-                if (args[0] === 'list') return { output: JSON.stringify({ projects: [{ name: 'menu-index', path: workspace }] }), code: 0 };
-                return { output: 'It publishes the menu.', code: 0 };
-            });
+            const localModel = require('../../backend/infrastructure/LocalModel');
+            const ask = jest.spyOn(localModel, 'ask').mockResolvedValue({ output: 'It publishes the menu.' });
+            contextEngine.execute = jest.fn(async () => ({ output: JSON.stringify({ projects: [{ name: 'menu-index', path: workspace }] }), code: 0 }));
+            try {
+                const response = await invoke('post', '/ask', { body: { question: 'menu', projectId: path.basename(workspace) } });
 
-            const response = await invoke('post', '/ask', { body: { question: 'menu', projectId: path.basename(workspace) } });
-
-            expect(response.statusCode).toBe(200);
-            expect(response.payload).toEqual({ answer: 'It publishes the menu.' });
-            expect(search).toHaveBeenCalledWith(expect.objectContaining({ query: 'menu', project: workspace }));
-            const ask = calls.find((args) => args[0] === 'ask');
-            expect(ask.slice(0, 4)).toEqual(['ask', '-p', 'menu-index', '--']);
-            // The ranked, tagged hits are in the prompt ctx answers from.
-            expect(ask.at(-1)).toContain('menu.js');
-            expect(ask.at(-1)).toContain('ranked by Graphify');
+                expect(response.statusCode).toBe(200);
+                expect(response.payload).toEqual({ answer: 'It publishes the menu.' });
+                expect(search).toHaveBeenCalledWith(expect.objectContaining({ query: 'menu', project: workspace }));
+                // The ranked, tagged hits are in the prompt the model answers from.
+                expect(ask.mock.calls[0][0]).toContain('menu.js');
+                expect(ask.mock.calls[0][0]).toContain('ranked by Graphify');
+            } finally {
+                ask.mockRestore();
+            }
         });
 
         test('GET /readiness refuses an unregistered projectId and sees a workspace registered since the last read', async () => {
@@ -1260,10 +1292,36 @@ describe('RestController Integration', () => {
         expect(res.payload.find((p) => p.name === 'holocron-vr')?.isDefault).toBe(false);
     });
 
+    test('no bundled plugin can be deleted, loaded or disabled: its file is part of the app', async () => {
+        const toolBox = require('../../backend/infrastructure/ToolBox');
+        toolBox.loadPlugins();
+        const file = path.resolve(__dirname, '../../plugins/main.js');
+        const refused = async () => {
+            const response = await invoke('delete', '/plugins/:name', { params: { name: 'holocron-vr' } });
+            expect(response.statusCode).toBe(403);
+            expect(response.payload.code).toBe('mandatory_plugin');
+            expect(fs.existsSync(file)).toBe(true);
+        };
+        expect((await invoke('get', '/plugins')).payload.every((p) => p.bundled)).toBe(true);
+        await refused();
+        toolBox.disabledPlugins.add('holocron-vr');
+        toolBox.plugins.delete('holocron-vr');
+        // As at the next start: its name is in backticks, which was not recognised, so it came back.
+        toolBox.loadPlugins();
+        try {
+            expect(toolBox.plugins.has('holocron-vr')).toBe(false);
+            await refused();
+        } finally {
+            toolBox.disabledPlugins.delete('holocron-vr');
+            toolBox.loadPlugins();
+        }
+    });
+
     test('DELETE /plugins/:name deletes a disabled plugin too', async () => {
         const toolBox = require('../../backend/infrastructure/ToolBox');
         const name = `disabled-${process.pid}`;
-        const file = path.resolve(__dirname, '../../plugins', `${name}.js`);
+        const file = path.join(require('../../backend/infrastructure/DataPaths').userPluginsDir(), `${name}.js`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, `module.exports = { name: '${name}', permissions: [], execute() {} };`);
         const originalSave = toolBox.saveDisabledConfig;
         toolBox.saveDisabledConfig = jest.fn();

@@ -173,15 +173,50 @@ describe('--help after a command', () => {
 });
 
 describe('yodaman create-plugin', () => {
-    const pluginsDir = path.join(__dirname, '..', '..', 'plugins');
+    const bundledDir = path.join(__dirname, '..', '..', 'plugins');
+    let dataDir;
+    const create = (name) => runCli(['create-plugin', name], { env: { YODAMAN_DATA_DIR: dataDir } });
+    beforeEach(() => { dataDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'yodaman-create-')); });
+    afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
 
     test.each(['../escaped', '/tmp/abs', "it's", 'a.b', '1abc'])('refuses the name %p and writes nothing', async (name) => {
-        const before = fs.readdirSync(pluginsDir).sort();
-        const result = await runCli(['create-plugin', name]);
+        const result = await create(name);
         expect(result.code).toBe(1);
         expect(result.stderr).toMatch(/Invalid plugin name/);
-        expect(fs.readdirSync(pluginsDir).sort()).toEqual(before);
-        expect(fs.existsSync(path.join(pluginsDir, '..', 'escaped.js'))).toBe(false);
+        expect(fs.readdirSync(dataDir)).toEqual([]);
+    }, 40000);
+
+    test.each(['readFile', 'holocron-vr'])('refuses %p, a name the loader would refuse', async (name) => {
+        const result = await create(name);
+        expect(result.code).toBe(1);
+        expect(result.stderr).toMatch(/is taken/);
+        expect(fs.existsSync(path.join(dataDir, 'plugins', `${name}.js`))).toBe(false);
+    }, 40000);
+
+    test('writes to the data folder, never the install, and its own test passes', async () => {
+        const before = fs.readdirSync(bundledDir).sort();
+        const readme = fs.readFileSync(path.join(bundledDir, 'README.md'), 'utf8');
+        const result = await create('my-tool');
+        expect(result.code).toBe(0);
+        expect(fs.readdirSync(path.join(dataDir, 'plugins')).sort()).toEqual(['README.md', 'my-tool.js', 'my-tool.test.js']);
+        expect(fs.readdirSync(bundledDir).sort()).toEqual(before);
+        expect(fs.readFileSync(path.join(bundledDir, 'README.md'), 'utf8')).toBe(readme);
+        // The command it tells the user to run.
+        const testFile = path.join(dataDir, 'plugins', 'my-tool.test.js');
+        expect(result.stdout).toContain(`node --test "${testFile}"`);
+        const run = require('child_process').spawnSync(process.execPath, ['--test', testFile], { encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
+        expect(run.stdout).toMatch(/pass 3/);
+        expect(run.status).toBe(0);
+
+        const again = await create('my-tool');
+        expect(again.code).toBe(1);
+        expect(again.stderr).toMatch(/already exists/);
+    }, 40000);
+
+    test('refuses the file name of a bundled plugin', async () => {
+        const result = await create('graphify');
+        expect(result.code).toBe(1);
+        expect(result.stderr).toMatch(/already exists/);
     }, 40000);
 });
 

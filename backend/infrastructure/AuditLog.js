@@ -16,9 +16,9 @@ class AuditLog {
     load() {
         if (useSqlite && db) {
             try {
-                const stmt = db.prepare('SELECT * FROM audit_logs ORDER BY timestamp ASC');
+                const stmt = db.prepare(`SELECT entry FROM audit_logs ORDER BY timestamp DESC LIMIT ${MAX_ENTRIES}`);
                 const rows = stmt.all();
-                this.entries = rows.map((row) => JSON.parse(row.entry));
+                this.entries = rows.map((row) => JSON.parse(row.entry)).reverse();
                 return;
             } catch (err) {
                 logger.error('auditlog_sqlite_load_failed', err);
@@ -89,16 +89,14 @@ class AuditLog {
         return this.entries.slice(-Number(limit || 100)).reverse();
     }
 
+    /** Throws when the stored log cannot be cleared, so nobody is told it was. */
     clear() {
-        this.entries = [];
         if (useSqlite && db) {
-            try {
-                db.exec('DELETE FROM audit_logs');
-            } catch (err) {
-                logger.error('auditlog_sqlite_clear_failed', err);
-            }
+            db.exec('DELETE FROM audit_logs');
+            this.entries = [];
         } else {
             fs.writeFileSync(AUDIT_JSONL_FILE, '');
+            this.entries = [];
             this.save();
         }
     }

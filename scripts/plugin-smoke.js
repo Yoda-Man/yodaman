@@ -57,6 +57,8 @@ const PROJECT = process.env.YODAMAN_SMOKE_PROJECT || path.resolve(__dirname, '..
 const TASK_TIMEOUT_MS = Number(process.env.YODAMAN_SMOKE_TASK_TIMEOUT || 300000);
 const BOOT_TIMEOUT_MS = 45000;
 
+// Your own edits during a run must not re-index your workspaces, or slow the model down.
+const NO_REINDEX = { YODAMAN_WATCH_DEBOUNCE_MS: String(24 * 60 * 60 * 1000) };
 const log = (msg) => process.stdout.write(`${msg}\n`);
 
 /**
@@ -144,10 +146,11 @@ async function main() {
         child = spawn(process.execPath, [path.resolve(__dirname, '..', 'server.js')], {
             stdio: 'ignore',
             detached: false,
-            env: { ...process.env, YODAMAN_PORT: String(SMOKE_PORT), YODAMAN_DATA_DIR: dataDir }
+            env: { ...process.env, YODAMAN_PORT: String(SMOKE_PORT), YODAMAN_DATA_DIR: dataDir, ...NO_REINDEX }
         });
         if (!await waitForRuntime(BOOT_TIMEOUT_MS)) {
             child.kill('SIGKILL');
+            fs.rmSync(dataDir, { recursive: true, force: true });
             throw new Error('Runtime did not become healthy in time.');
         }
     }

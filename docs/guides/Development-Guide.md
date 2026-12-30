@@ -52,6 +52,13 @@ The REST controller mounts every HTTP endpoint under `/api`; route groups also l
 
 ## Plugin System
 
+### Where Plugins Live
+
+- Bundled plugins are in the install's `plugins/` folder. They cannot be deleted.
+- Plugins you add are in `plugins/` in the YodaMan data folder, so an upgrade keeps them. The data folder is `~/Library/Application Support/YodaMan` on macOS, `%APPDATA%\YodaMan` on Windows and `~/.config/YodaMan` on Linux. `YODAMAN_DATA_DIR` moves it.
+
+`yodaman create-plugin <name>` writes a starter plugin into the data folder. You can also upload a `.js` or `.zip` file in the Plugins window. Uploads are off until you allow them in Settings, and an uploaded plugin must declare its `permissions`. YodaMan loads the `.js` files directly inside each folder and refuses a plugin that takes the name of a built-in tool or of a plugin already loaded.
+
 ### Plugin Format
 
 Plugins export an object with `name`, `description`, `permissions`, `parameters`, and `async execute()`:
@@ -84,14 +91,16 @@ Plugins using the older `onLoad`/`onEnable` lifecycle format are automatically w
 
 | Permission | Description |
 |------------|-------------|
-| `read` | Read files and search |
+| `read` | Read files |
 | `write` | Write files |
 | `command` | Execute shell commands |
-| `network` | Network access |
+| `network` | Reach other hosts with `api.fetch` |
 | `search` | Semantic search |
 | `unrestricted` | Full system access (needs `allowUnrestrictedPlugins`) |
 
-Also allowed, used by Holocron VR: `graphify:read`, `agent:invoke`, `audit:write`, `task:create`, `desktop:openFile`, `storage:indexeddb`, `webxr`, `speech`, `git:read`, `upload:temp`, `filesystem:read-selected`. Any other permission is rejected at load. A plugin with no `permissions` array is treated as `unrestricted`. `write`, `command`, `unrestricted`, `audit:write`, `agent:invoke`, `task:create` and `filesystem:write` make its calls pause for approval (`shared/toolCapabilities.js`).
+Also allowed, used by Holocron VR: `graphify:read`, `agent:invoke`, `audit:write`, `task:create`, `desktop:openFile`, `storage:indexeddb`, `webxr`, `speech`, `git:read`, `upload:temp`, `filesystem:read-selected`. Any other permission is rejected at load. A plugin with no `permissions` array is treated as `unrestricted`.
+
+A plugin runs without asking only when every permission it declares is in `SAFE_PERMISSIONS` (`shared/toolCapabilities.js`): `read`, `search`, `graphify:read`, `git:read`, `filesystem:read-selected`, `desktop:openFile`, `storage:indexeddb`, `upload:temp`, `speech` and `webxr`. Any other permission, `network` included, makes its calls pause for approval.
 
 ### Pre-Installed Plugins
 
@@ -103,7 +112,7 @@ Also allowed, used by Holocron VR: `graphify:read`, `agent:invoke`, `audit:write
 | Lightsaber | Git hotspot analysis | `plugins/lightsaber.js` |
 | Graphify | Knowledge-graph build and query | `plugins/graphify.js` |
 
-These five are default plugins: they cannot be deleted or disabled through the API. Holocron VR (`plugins/main.js`) is bundled too but can be disabled.
+These five are default plugins: they cannot be deleted or disabled through the API. Holocron VR (`plugins/main.js`) is bundled too: it can be disabled but not deleted.
 
 ## Frontend
 
@@ -149,6 +158,7 @@ tests/
 ├── stardust/       # SpecBaseline, SpecDrift, StardustLive
 ├── plugins/        # CodeTrooper, Droid-Sweep, lightsaber, Holocron
 ├── components/     # AgentChatTab, PluginsWindow, GraphStudio, Dashboard
+├── ui/             # Real React components, mounted and clicked on jsdom
 ├── frontend/       # FileUploader, Holocron, displayed version
 ├── electron/       # Desktop render and startup smoke tests
 ├── scripts/        # setup.sh and the health watchdog
@@ -178,6 +188,20 @@ describe('ToolBox', () => {
 });
 ```
 
+For an interface test, mount the real component with `tests/helpers/ui.js`. `serve` answers its requests from a table and records them, and `mount` renders it. Start the file with the jsdom environment, as the suites in `tests/ui/` do:
+
+```javascript
+/** @jest-environment ./tests/helpers/jsdomEnvironment.js */
+const { serve, mount } = require('../helpers/ui');
+
+test('asks the runtime for the plugins', async () => {
+  const calls = serve({ 'GET /api/plugins': [] });
+  const view = mount('components/PluginsWindow');
+  await view.findAllByText(/plugin/i);
+  expect(calls.to('GET /api/plugins')).not.toHaveLength(0);
+});
+```
+
 ### Release gates — testing the product, not just the code
 
 Jest tests the code. They mock the model, ctx and Ollama, so they prove the code
@@ -186,7 +210,7 @@ product working, and the difference is not academic: 0.4.5 shipped with the agen
 unable to call a single tool while 492 tests passed, because every gate inspected
 artifacts and none drove the product.
 
-Five gates close that (plus `npm run release:smoke`). They need the full local stack and are slower than the
+Six gates close that (plus `npm run release:smoke`). Most need the full local stack and are slower than the
 unit suite, so they run before a release rather than on every save.
 
 | Command | What it proves |
@@ -195,26 +219,40 @@ unit suite, so they run before a release rather than on every save.
 | `npm run test:journeys` | Search returns the documented four-signal blend and is genuinely graph-ranked; every workspace reports state and a remediation. Fast — no agent loop. |
 | `npm run test:plugins` | Every chat-invokable plugin is reachable through the agent, using the exact phrase the chat dropdown inserts. |
 | `npm run test:approval` | A proposed write pauses for a decision and the file is untouched both while pending and after a rejection. This is the product's central safety claim. |
-| `npm run test:packaged` | The `server.js` **inside the built `.app`** starts and answers `/api/health`. A test of the source is not a test of the artifact — 0.4.7 shipped a desktop app that could not start because `shared/` was missing from the package while every other gate passed. |
+| `npm run test:agent` | The real local model answers known-answer questions about this repository correctly. Needs this repository indexed. |
+| `npm run test:packaged` | The `server.js` **inside the zip users download** starts and answers `/api/health`. It skips when `website/downloads/` holds no build for this platform. A test of the source is not a test of the artifact — 0.4.7 shipped a desktop app that could not start because `shared/` was missing from the package while every other gate passed. |
 
-Run them all in ascending cost:
+Run the whole chain of 13 steps:
 
 ```bash
-npm run release:verify   # version check, build, lint, tests, coverage, both audits, the tools check, release smoke, then the other four gates
+npm run release:verify   # version check, build, lint, tests with coverage, both audits, the tools check, release smoke, then the other five gates
 ```
+
+The gates read these variables, all optional:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `YODAMAN_SMOKE_PORT` | `3097` (approval, journeys), `3098` (plugins) | Port the gate starts its own runtime on. |
+| `YODAMAN_SMOKE_URL` | the gate's own runtime | Points the gate at a runtime that is already running. |
+| `YODAMAN_SMOKE_PROJECT` | the folder above the repository | Workspace the plugin gate uses. It must be registered. |
+| `YODAMAN_SMOKE_TASK_TIMEOUT` | `180000` (approval), `300000` (plugins) | Milliseconds one agent task may take. |
+| `YODAMAN_PACKAGED_SMOKE_PORT` | `3097` | Port for the packaged runtime. |
+| `YODAMAN_SCREENSHOT_WORKSPACE` | `yodaman` | Workspace `npm run screenshots` shows. |
 
 **Order matters after a version bump.** `Downloads.test.js` and
 `DisplayedVersion.test.js` assert on build output, so a bump must be followed by a
 build before `release:verify` is meaningful:
 
 ```bash
-npm run version:bump <next>   # moves every version reference, not just package.json
-npm run desktop:dist:all     # regenerates dist/ and website/downloads/
+npm run version:bump -- <next>                              # moves every version reference, not just package.json
+(cd extensions/vscode-yodaman && npm run package)           # the dist scripts copy the VSIX but do not build it
+npm run desktop:dist:all                                    # regenerates dist/ and website/downloads/
 npm run release:verify
 ```
 
-The journey gates print `SKIP` where Ollama is unavailable, so a CI runner without
-a model does not fail on an environment it cannot provide. **A skip is not a
+The journey, plugin and approval gates print `SKIP` and exit 0 where Ollama is
+unavailable, so a CI runner without a model does not fail on an environment it
+cannot provide. `test:tools` and `test:agent` never skip: they fail. **A skip is not a
 pass** — run them where the stack is live before shipping.
 
 ### Error handling standard
@@ -239,19 +277,23 @@ question "is silence actually correct here?", which is the question nobody asked
 | `YODAMAN_GRAPHIFY_BIN` | auto-detected | Graphify CLI binary |
 | `YODAMAN_GRAPHIFY_TIMEOUT_MS` | `300000` | Graphify timeout |
 | `YODAMAN_GRAPHIFY_FULL_EXTRACT` | `false` | Enable full semantic extraction |
-| `YODAMAN_ALLOW_PLUGIN_UPLOADS` | `false` | Allow plugin .zip uploads |
+| `YODAMAN_ALLOW_PLUGIN_UPLOADS` | `false` | Allow plugin uploads (`.js` or `.zip`) |
 | `YODAMAN_ALLOW_UNRESTRICTED_PLUGINS` | `false` | Allow plugins with unrestricted permissions |
 | `YODAMAN_ALLOW_AGENT_COMMANDS` | `false` | Allow agent to execute shell commands |
 
-The settings are managed through the Settings API and saved in `config.json`. Environment variables override the saved values. The full list is in [Configuration](configuration.md).
+The four security switches (pairing token, plugin uploads, unrestricted plugins, agent commands) can also be changed in Settings, which saves them in `config.json`. An environment variable overrides the saved value. The others are read from the environment only. The full list is in [Configuration](configuration.md).
+
+## Dependencies
+
+`npm audit` must stay clean, development tools included. When a tool pins an old package with a known advisory, `overrides` in `package.json` moves that package to a fixed version. Remove an override once the tool asks for a fixed version itself.
 
 ## Building for Distribution
 
 ```bash
 npm run build               # Build frontend
 npm run desktop:dist        # Build the desktop app for this platform, with render and packaged smoke tests
-npm run desktop:dist:all    # Build macOS (arm64) + Windows and Linux (x64)
-npm run website:downloads   # Sync builds to website/downloads/ (both dist scripts run this)
+npm run desktop:dist:all    # Build macOS (arm64) + Linux (x64)
+npm run website:downloads   # Tidy website/downloads/, add the VSIX and Holocron VR (both dist scripts run this; package the VSIX first)
 ```
 
 ### VS Code Extension

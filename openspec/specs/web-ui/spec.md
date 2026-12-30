@@ -1,16 +1,16 @@
 # Web UI Specification
 
 ## Purpose
-The web UI is the React single-page app that the runtime serves and the desktop app shows. It lives in `src/` (`main.jsx`, `App.jsx`, `api/api.js`, `components/`, `hooks/`, `holocron/`) and `frontend/` (file attachments and voice helpers), and is built by Vite from `vite.config.mjs`. This capability covers the shell, the workspace sidebar, the status bar, the System Dashboard, search views, Graph Studio and the Holocron viewer. Agent chat, Stardust panels, settings, logs, plugins and the git panel are specified elsewhere.
+The web UI is the React single-page app that the runtime serves and the desktop app shows. It lives in `src/` (`main.jsx`, `App.jsx`, `api/api.js`, `components/`, `hooks/`, `holocron/`) and `frontend/` (file attachments, and voice helpers in `frontend/voiceCommands.js`), and is built by Vite from `vite.config.mjs`. This capability covers the shell, the workspace sidebar, the status bar, the System Dashboard, search views, Graph Studio and the Holocron viewer. The status bar and dashboards read `src/hooks/useHealthCheck.js` through `src/components/HealthIndicator.jsx`, `src/components/HealthDashboard.jsx` and `src/components/Dashboard.jsx`; `src/components/AppErrorBoundary.jsx` is the crash screen and `src/components/SearchWindow.jsx` the Search view. The Holocron viewer is `src/components/HolocronVrModal.jsx` over `src/holocron/graphModel.js`, `forceLayout.js`, `engineRunner.mjs`, `timeline.js`, `voice.js` and `vr.js`. Agent chat, Stardust panels, settings, logs, plugins and the git panel are specified elsewhere.
 
 ## Requirements
 
 ### Requirement: Build, dev server and serving
-Vite SHALL serve the UI in development on port 5190 and proxy `/api` to `http://localhost:3090` with `changeOrigin` and WebSocket proxying on. The build SHALL inject `__APP_VERSION__` from `package.json`, warn only for chunks over 700 kB, and write `dist/`, which `server.js` serves for every unmatched GET path.
+Vite SHALL serve the UI in development on port 5190 and proxy `/api` to `http://localhost:<YODAMAN_PORT, default 3090>` with `changeOrigin` and WebSocket proxying on. The build SHALL inject `__APP_VERSION__` from `package.json`, warn only for chunks over 700 kB, and write `dist/`, which `server.js` serves for every unmatched GET path.
 
 #### Scenario: Development proxy
 - **WHEN** a developer runs `npm run client` and the UI requests `/api/health`
-- **THEN** Vite on port 5190 forwards it to the runtime at `http://localhost:3090`
+- **THEN** Vite on port 5190 forwards it to the runtime on `YODAMAN_PORT`, default 3090
 - **AND** `/api/stardust/live` is proxied as a WebSocket because `ws: true` is set
 
 #### Scenario: Production serving
@@ -48,6 +48,10 @@ Vite SHALL serve the UI in development on port 5190 and proxy `/api` to `http://
 #### Scenario: Long calls
 - **WHEN** the UI calls `repairSetup()`, `gitAction()`, `setOllamaContext()`, `runDiagnostics()` or `uploadTempFile()`
 - **THEN** `POST /api/setup/repair` and `POST /api/git/{commit,push,pull,branch}` use an 11 minute timeout, `POST /api/ollama/context` and `GET /api/diagnostics/run` use 3 minutes, and `POST /api/upload/temp` uses 60000 ms
+
+#### Scenario: Agent tasks have no timeout
+- **WHEN** the UI starts a task with `agentTask()`
+- **THEN** the request has no timeout, because the stream stays open until the task ends
 
 #### Scenario: Client error reports never throw
 - **WHEN** `reportClientError({ message, stack, userAction, component, severity, context })` is called
@@ -115,12 +119,16 @@ The status bar SHALL poll `GET /api/health` every 5000 ms through `useHealthChec
 ### Requirement: System Dashboard
 The Dashboard tab SHALL load `GET /api/status`, falling back to fields built from `GET /api/health` when status fails, plus `GET /api/desktop/diagnostics` and `GET /api/projects`. It SHALL show storage, AI engine, Context Expert, indexing, up to six workspaces, the ctx config editor, data file locations, the health table and runtime counters.
 
+#### Scenario: Status unavailable
+- **WHEN** only `/api/status` fails
+- **THEN** the fields health cannot give, such as the database size, show `—`
+
 #### Scenario: No data at all
 - **WHEN** both `/api/status` and `/api/health` fail
 - **THEN** the tab shows `FAILED TO RETRIEVE SYSTEM DATA`
 
 #### Scenario: Small Ollama context window
-- **WHEN** `/api/health` reports `contextWindow.small`
+- **WHEN** `/api/health` reports `contextWindow.small` and `contextWindow.managed`
 - **THEN** the AI Engine card shows `Prompts are trimmed to fit, which costs answer quality.` and a `Set 32,768 & restart Ollama` button
 - **AND** after a confirm dialog it sends `POST /api/ollama/context` with `{ tokens }` (the `recommended` value, default 32768) and shows `Applied <tokens> and restarted Ollama.` or the error
 
@@ -293,3 +301,21 @@ The viewer SHALL offer search, filters (tests, docs, third-party hidden by defau
 - **WHEN** the user picks files (accepted types `.dart,.js,.ts,.json,.yaml,.md,.log,.txt`)
 - **THEN** each is uploaded, duplicates by `fileId` are skipped, and the list shows name and size in KB with `Files are stored locally only.`
 - **AND** removing a file drops it from the list and sends `DELETE /api/upload/temp/<fileId>`, ignoring errors
+
+### Requirement: Usable at the smallest window
+At the desktop app's minimum window of 960 by 640 or larger, every tab and header button SHALL be visible without overlapping, and the page MUST NOT scroll sideways.
+
+#### Scenario: Smallest window
+- **WHEN** the window is 960 pixels wide
+- **THEN** all five tabs, Logs and Settings are visible, and the chat header's buttons wrap onto more lines
+
+### Requirement: One workspace at a time
+Everything the UI shows SHALL belong to the selected workspace. After a switch, a late answer for the previous workspace MUST be dropped, and its chat MUST NOT be shown or saved under the new one.
+
+#### Scenario: Switch to a workspace with no history
+- **WHEN** the user leaves a workspace with a chat for one that has none
+- **THEN** the chat is empty, and nothing from the first is written to the second's saved messages
+
+#### Scenario: Slow answer
+- **WHEN** a board, graph, drift, trace or history request for the previous workspace finishes after the switch
+- **THEN** its result and its error are not shown

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
-const contextEngine = require('../infrastructure/ContextEngine');
-const { stripCliNoise, hasSubstantiveAnswer } = require('../infrastructure/CliOutput');
+const localModel = require('../infrastructure/LocalModel');
+const { hasSubstantiveAnswer } = require('../infrastructure/CliOutput');
 const impactAnalyzer = require('../infrastructure/ImpactAnalyzer');
 const specDrift = require('../stardust/SpecDrift');
 const { citesFile } = specDrift;
@@ -14,16 +14,23 @@ const defaultCodingSkill = require('./DefaultCodingSkill');
 const queueService = require('./QueueService');
 const ConversationBuffer = require('./ConversationBuffer');
 const { promptBudgetFor } = require('./promptBudget');
+const { servedContextTokens } = require('../infrastructure/OllamaConfig');
 
 // The parameters a directly routed plugin call can fill: the workspace, under each name plugins use.
 const DIRECT_PLUGIN_PARAMS = ['workspacePath', 'projectPath', 'projectRoot'];
 const { requiresApproval } = require('../../shared/toolCapabilities');
 const stardustBrief = require('./StardustBrief');
 const dependencyChecker = require('../infrastructure/DependencyChecker');
-const { hitPath, hitLine, hitPreview, chipPath } = require('../../shared/searchHits');
+const { patchedText } = require('../../shared/patchedText');
+const { hitPath, hitLine, hitPreview, hitText, chipPath } = require('../../shared/searchHits');
 
 // Tools whose success invalidates the retrieval index and the knowledge graph.
-const MUTATING_TOOLS = new Set(['writeFile']);
+const FILE_TOOLS = new Set(['readFile', 'writeFile', 'applyPatch']);
+// Built-ins that take `project`. A test checks this against ToolBox.TOOL_SCHEMA.
+const PROJECT_TOOLS = new Set([
+    'searchCode', 'impactOf', 'graphifyQuery', 'graphifyExplain', 'graphifyPath', 'graphifyAffected',
+    'specDrift', 'specPropose', 'specDraft', 'specValidate', 'specArchive', 'specInit'
+]);
 
 const REJECTED = 'User rejected this change.';
 
@@ -36,6 +43,26 @@ const REJECTED = 'User rejected this change.';
  * together" case seen in practice.
  */
 const MAX_PARALLEL_TOOL_CALLS = 5;
+
+/**
+ * The JSON object starting at `start`, to its matching brace, so a call spread
+ * over several lines or followed by prose still parses. Unbalanced (the model
+ * was cut off, or dropped a brace) gives the rest of the line for repairJSON.
+ */
+function jsonObjectAt(text, start) {
+    let depth = 0;
+    let inString = false;
+    for (let i = start; i < text.length; i++) {
+        const c = text[i];
+        if (inString) {
+            if (c === '\\') i++;
+            else if (c === '"') inString = false;
+        } else if (c === '"') inString = true;
+        else if (c === '{') depth++;
+        else if (c === '}' && --depth === 0) return text.slice(start, i + 1);
+    }
+    return text.slice(start).split('\n')[0];
+}
 
 /**
  * Every tool call in a model response, in the order it wrote them.
@@ -70,10 +97,12 @@ function extractToolCalls(response, limit = MAX_PARALLEL_TOOL_CALLS) {
 
     // Both delimiters, global this time. TOOL_CALL is the wire format; the
     // angle-bracket form is still parsed because a model may emit it from
-    // habit. See the note at the call site for why the plain-text delimiter
-    // matters to ctx 1.4.0.
+    // habit.
     const raw = [
-        ...response.matchAll(/TOOL_CALL\s*(\{[\s\S]*?\})\s*(?:\n|$)/g),
+        ...[...response.matchAll(/TOOL_CALL\s*(?:```\w*\s*)?(?=\{)/g)].map((m) => ({
+            index: m.index,
+            1: jsonObjectAt(response, m.index + m[0].length)
+        })),
         ...response.matchAll(/<tool_call>([\s\S]*?)<\/tool_call>/g)
     ];
 
@@ -124,17 +153,6 @@ function extractToolCalls(response, limit = MAX_PARALLEL_TOOL_CALLS) {
     }
 
     return { calls: calls.slice(0, limit), malformed, total: calls.length };
-}
-
-function safeToolName(rawToolCall) {
-    try {
-        return JSON.parse(rawToolCall).name;
-    } catch {
-        // Used only to label a malformed tool call in an error message. If the
-        // JSON will not parse there is no name to report, and the caller is
-        // already handling the parse failure that brought us here.
-        return undefined;
-    }
 }
 
 /**
@@ -258,8 +276,10 @@ function collectEvidence(evidence, toolName, params, result) {
 
 const MAX_STEPS_FALLBACK = 'I reached the maximum number of steps without finishing. Please try breaking the task into smaller parts.';
 
-const COMPACT_PROMPT_CHARS = 5000;
-const COMPACT_TOP_K = 3;
+// Below this window a small model gets the short prompt.
+const FULL_PROMPT_TOKENS = 16384;
+// The passages found for the task may take this much of the prompt.
+const RETRIEVED_SHARE = 0.25;
 
 /**
  * What the file will contain if this edit is approved.
@@ -288,7 +308,7 @@ function proposedContent(toolCall, oldContent) {
         // A patch that does not match uniquely fails in ToolBox anyway, so
         // showing a speculative diff for it would be a lie.
         if (oldContent.split(oldText).length - 1 !== 1) return null;
-        return oldContent.replace(oldText, newText);
+        return patchedText(oldContent, oldText, newText);
     }
 
     default:
@@ -298,6 +318,7 @@ function proposedContent(toolCall, oldContent) {
     }
 }
 
+const MAX_TASKS_IN_MEMORY = 50;
 const FINISHED_STATUSES = new Set(['completed', 'error', 'cancelled']);
 
 
@@ -308,7 +329,7 @@ class AgentReasoningEngine {
         /** @type {Map<string, object>} Recent task state for external clients. */
         // A restart ends every loop and drops every approval resolver, so a task
         // stored mid-flight can neither resume nor be approved: close it.
-        this.tasks = new Map(taskStore.list().map((task) => [task.taskId, FINISHED_STATUSES.has(task.status) && !task.pendingApproval
+        this.tasks = new Map(taskStore.list().slice(0, MAX_TASKS_IN_MEMORY).map((task) => [task.taskId, FINISHED_STATUSES.has(task.status) && !task.pendingApproval
             ? task
             : { ...task, status: 'cancelled', pendingApproval: null, error: task.error || 'Interrupted by a runtime restart.' }]));
         /** @type {Set<string>} Task IDs that should stop at the next safe point. */
@@ -341,6 +362,8 @@ TOOL_CALL {"name": "readFile", "parameters": { "filePath": "path/to/file.js" }}
 - If the user names a tool to run ("Run CodeTrooper"), call it immediately as
   your entire reply, using the active workspace path given below.
 - After a tool call the system provides the result. Continue until the task is done, then give a final summary.
+- If a tool the user asked for by name fails, tell them why and stop. Do not go looking for a substitute.
+- Answer as soon as you have enough. Every extra step makes the user wait.
 - Be concise and precise.
 
 ### The three tools that power every answer:
@@ -384,6 +407,8 @@ Rules:
 - Before editing: impactOf(file). No tests covering → say so.
 - Multi-file features: specPropose → specValidate → specArchive.
 - Check specDrift first to avoid re-implementing documented work.
+- If a tool the user named fails, tell them why and stop. Do not look for a substitute.
+- Answer as soon as you have enough.
 - Be concise.
 - You may emit SEVERAL read-only calls in one turn (readFile, listFiles, searchCode, graphify*, specDrift, specValidate) and they run together. Prefer this to asking for files one at a time.
 - Emit only ONE call per turn when it changes anything (writeFile, applyPatch, specPropose, specArchive, executeCommand): each needs separate approval.
@@ -398,12 +423,7 @@ Rules:
         const approved = decision === true;
         const resolver = this.pendingApprovals.get(taskId);
         if (resolver) {
-            const task = this.tasks.get(taskId);
-            if (task) {
-                task.status = approved ? 'running' : 'rejected';
-                task.pendingApproval = null;
-                task.updatedAt = new Date().toISOString();
-            }
+            if (this.tasks.has(taskId)) this.recordTask(taskId, { status: approved ? 'running' : 'rejected', pendingApproval: null });
             resolver(approved);
             this.pendingApprovals.delete(taskId);
         }
@@ -413,12 +433,11 @@ Rules:
      * Requests cancellation for an active task.
      */
     cancelTask(taskId) {
-        this.cancelledTasks.add(taskId);
         const task = this.tasks.get(taskId);
-        if (task) {
-            task.status = 'cancelling';
-            task.updatedAt = new Date().toISOString();
-        }
+        // A finished task has nothing left to stop, and its record must stay as it ended.
+        if (FINISHED_STATUSES.has(task?.status)) return;
+        this.cancelledTasks.add(taskId);
+        if (task) this.recordTask(taskId, { status: 'cancelling' });
         const resolver = this.pendingApprovals.get(taskId);
         if (resolver) {
             resolver(false);
@@ -428,6 +447,16 @@ Rules:
 
     isCancelled(taskId) {
         return this.cancelledTasks.has(taskId);
+    }
+
+    /** Close a cancelled task: tell the client, record it, and return no answer. */
+    endCancelled(taskId, onStep) {
+        const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
+        this.recordTaskEvent(taskId, event);
+        if (onStep) onStep(event);
+        this.recordTask(taskId, { status: 'cancelled', pendingApproval: null });
+        this.cancelledTasks.delete(taskId);
+        return null;
     }
 
     getTasks() {
@@ -465,8 +494,9 @@ Rules:
         };
         this.tasks.set(taskId, nextTask);
 
-        if (this.tasks.size > 50) {
-            const oldest = this.getTasks().at(-1);
+        if (this.tasks.size > MAX_TASKS_IN_MEMORY) {
+            // Never one that is still running or waiting for a decision.
+            const oldest = this.getTasks().findLast((task) => task.taskId !== taskId && FINISHED_STATUSES.has(task.status));
             if (oldest) this.tasks.delete(oldest.taskId);
         }
 
@@ -492,6 +522,39 @@ Rules:
      * returns null and takes the normal reasoning path.
      */
     resolveDirectPluginCall(task) {
+        const named = this.pluginNamedIn(task);
+        if (!named) return null;
+
+        // Reuse the capability map the chat dropdown labels plugins with, rather
+        // than keeping a second list here. A hand-written check for 'write' and
+        // 'command' let holocron-vr through: it declares agent:invoke,
+        // task:create and audit:write, none of which match those bare strings,
+        // and a plugin that can start agent tasks is exactly what should take
+        // the path with the approval gate on it.
+        if (pluginCapability(named.plugin)) return null;
+
+        // Only the workspace path is filled in here. A plugin that also requires
+        // something else (Lightsaber's and Graphify's `action`) failed with
+        // "Unknown action: undefined"; the agent loop picks that value instead.
+        const missing = Object.entries(named.plugin.parameters || {})
+            .some(([key, spec]) => spec?.required && !DIRECT_PLUGIN_PARAMS.includes(key));
+        return missing ? null : named;
+    }
+
+    /**
+     * The call to make, spelled out beside the task when it names a plugin. In a
+     * list of twenty tools a 9B model sometimes missed it and made up a command.
+     */
+    namedPluginHint(task) {
+        const named = this.pluginNamedIn(task);
+        if (!named) return '';
+        const signature = Object.entries(named.plugin.parameters || {}).filter(([, spec]) => spec?.required)
+            .map(([key, spec]) => `${key}: ${spec.enum ? spec.enum.join(' | ') : spec.type || 'string'}`).join(', ');
+        return `\n(${named.name} is one of your tools. Call it with TOOL_CALL, required parameters: ${signature || 'none'}.)`;
+    }
+
+    /** The one loaded plugin a "Run <plugin> …" task names, or null. */
+    pluginNamedIn(task) {
         const text = String(task || '').trim();
         const match = /^run\s+(.+?)(?:\s+(?:on|for|against|in)\s+.*)?$/i.exec(text);
         if (!match) return null;
@@ -506,22 +569,7 @@ Rules:
             name.toLowerCase().replace(/[\s_-]+/g, '') === wanted);
         if (candidates.length !== 1) return null;
 
-        // Reuse the capability map the chat dropdown labels plugins with, rather
-        // than keeping a second list here. A hand-written check for 'write' and
-        // 'command' let holocron-vr through: it declares agent:invoke,
-        // task:create and audit:write, none of which match those bare strings,
-        // and a plugin that can start agent tasks is exactly what should take
-        // the path with the approval gate on it.
         const [name, plugin] = candidates[0];
-        if (pluginCapability(plugin)) return null;
-
-        // Only the workspace path is filled in here. A plugin that also requires
-        // something else (Lightsaber's and Graphify's `action`) failed with
-        // "Unknown action: undefined"; the agent loop picks that value instead.
-        const missing = Object.entries(plugin.parameters || {})
-            .some(([key, spec]) => spec?.required && !DIRECT_PLUGIN_PARAMS.includes(key));
-        if (missing) return null;
-
         return { name, plugin };
     }
 
@@ -545,6 +593,7 @@ Rules:
             // and keeping it lazy keeps the engine's import graph acyclic.
             const { search } = require('./SearchPipeline');
             const { results: hits, pillars } = await search({ query, project: metadata.projectId, top: params.top });
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
             logger.info('agent_search_completed', { taskId, hits: hits.length, pillars });
             emit({ type: 'tool_end', taskId, tool: 'search', result: hits.slice(0, DIRECT_SEARCH_TOP) });
             const workspaceName = String(metadata.projectId).split(/[\\/]/).filter(Boolean).pop() || 'this workspace';
@@ -572,15 +621,15 @@ Rules:
      * one last model turn with tools forbidden, and if that fails, a plain list
      * of the files that were examined, which is always worth more than a shrug.
      */
-    async answerFromEvidence({ conversation, evidence, metadata, topK, taskId }) {
+    async answerFromEvidence({ conversation, evidence, metadata, taskId }) {
         conversation.addNote(
             `You have used all ${this.maxIterations} steps. Do NOT call any tool. `
             + 'Answer the original task now using only the tool results above, naming the files and lines that matter. '
             + 'If they are not enough to answer fully, say what is still missing.'
         );
         try {
-            const raw = await contextEngine.ask(conversation.render(), { project: metadata.projectId, topK });
-            const response = stripCliNoise(raw?.output).trim();
+            const raw = await localModel.ask(conversation.render());
+            const response = String(raw?.output || '').trim();
             const stillCallingTools = extractToolCalls(response).total > 0;
             if (!raw?.partial && hasSubstantiveAnswer(response) && !stillCallingTools) {
                 logger.info('agent_max_iterations_synthesised', { taskId, chars: response.length });
@@ -592,7 +641,7 @@ Rules:
 
         if (!evidence.size) return MAX_STEPS_FALLBACK;
         const files = [...evidence.values()].slice(0, 10)
-            .map((item) => `- \`${chipPath(item.path)}${item.line ? `:${item.line}` : ''}\``);
+            .map((item) => `- \`${chipPath(metadata.projectId && path.isAbsolute(item.path) ? path.relative(metadata.projectId, item.path) : item.path)}${item.line ? `:${item.line}` : ''}\``);
         return [
             `I ran out of steps (${this.maxIterations}) before finishing. These are the files I examined, which are the best place to look:`,
             '',
@@ -600,6 +649,52 @@ Rules:
             '',
             'Ask a narrower follow-up about one of them, for example "explain the first file".'
         ].join('\n');
+    }
+
+    /**
+     * The passages the search pipeline finds for the task, for the prompt.
+     * Never fatal: without them the agent can still call searchCode.
+     */
+    async retrieveForTask(task, { projectId, taskId, maxChars }) {
+        let hits = [];
+        try {
+            const { search } = require('./SearchPipeline');
+            hits = (await search({ query: task.slice(0, 1000), project: projectId, top: 6 })).results || [];
+        } catch (err) {
+            logger.warn('agent_retrieval_failed', { taskId, path: projectId, reason: err.message });
+        }
+        let text = '';
+        for (const hit of hits) {
+            const line = hitLine(hit);
+            const specs = hit.specFlag?.covered ? ` (specs: ${hit.specFlag.specs.join(', ')})` : '';
+            const passage = `\n--- ${hitPath(hit)}${line ? `:${line}` : ''}${specs}\n${hitText(hit)}\n`;
+            if (text.length + passage.length > maxChars) break;
+            text += passage;
+        }
+        return text && `\n\nPassages the workspace search found for this task, best first. Read the files before relying on them:\n${text}`;
+    }
+
+    /**
+     * Point a tool call at the active workspace, before anyone approves or runs
+     * it: a missing project is the one the user selected, and a relative path
+     * belongs to it. Otherwise the path resolves in the runtime's own folder,
+     * and `package.json` is YodaMan's, not the user's.
+     */
+    prepareCall(call, projectId) {
+        const parameters = call.parameters && typeof call.parameters === 'object' ? call.parameters : (call.parameters = {});
+        if (!projectId) return call;
+        const declared = toolBox.plugins?.get?.(call.name)?.parameters;
+        for (const key of ['workspacePath', 'projectPath', 'projectRoot']) {
+            if (declared?.[key] && !parameters[key]) parameters[key] = projectId;
+        }
+        if (declared) return call;
+        if (PROJECT_TOOLS.has(call.name) && !path.isAbsolute(String(parameters.project || ''))) parameters.project = projectId;
+        if (call.name === 'executeCommand') parameters.cwd = path.resolve(projectId, parameters.cwd || '.');
+        if (call.name === 'listFiles') parameters.directoryPath = path.resolve(projectId, parameters.directoryPath || '.');
+        if (FILE_TOOLS.has(call.name) && typeof parameters.filePath === 'string' && parameters.filePath) {
+            parameters.filePath = path.resolve(projectId, parameters.filePath);
+        }
+        return call;
     }
 
     /** Invoke a named plugin without a model round-trip, emitting the usual events. */
@@ -620,6 +715,7 @@ Rules:
 
         try {
             const result = await toolBox.callTool(name, parameters);
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
             const output = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
             emit({ type: 'tool_end', taskId, tool: name, result: output });
 
@@ -729,11 +825,7 @@ Rules:
         });
 
         if (this.isCancelled(taskId)) {
-            const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
-            this.recordTaskEvent(taskId, event);
-            if (onStep) onStep(event);
-            this.recordTask(taskId, { status: 'cancelled', pendingApproval: null });
-            this.cancelledTasks.delete(taskId);
+            this.endCancelled(taskId, onStep);
             return 'cancelled';
         }
 
@@ -775,6 +867,7 @@ Rules:
             if (decision !== 'approved') return decision;
             emit({ type: 'tool_start', taskId, tool: toolCall.name, params: toolBox.sanitizeParameters ? toolBox.sanitizeParameters(toolCall.parameters) : toolCall.parameters });
             const result = await toolBox.callTool(toolCall.name, toolCall.parameters);
+            metadata.touchedWorkspaces.add(project);
             emit({ type: 'tool_end', taskId, tool: toolCall.name, result });
             return 'approved';
         };
@@ -786,12 +879,7 @@ Rules:
             const drafted = await toolBox.callTool('specDraft', { project });
             emit({ type: 'tool_end', taskId, tool: 'specDraft', result: drafted.message });
             // Drafting takes minutes on a local model; honour a Stop pressed meanwhile.
-            if (this.isCancelled(taskId)) {
-                emit({ type: 'task_cancelled', taskId, message: 'Task cancelled.' });
-                this.recordTask(taskId, { status: 'cancelled' });
-                this.cancelledTasks.delete(taskId);
-                return null;
-            }
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
 
             const skippedLines = (drafted.skipped || []).map(entry => `- ${entry.capability}: skipped, ${entry.reason}`);
             if (!drafted.available || drafted.drafts.length === 0) {
@@ -813,7 +901,6 @@ Rules:
                 if (decision === 'cancelled') return null;
                 (decision === 'approved' ? written : rejected).push(draft.relativePath);
             }
-            if (written.length) this.refreshTouchedWorkspaces(new Set([project]), taskId);
 
             return finish([
                 written.length
@@ -831,7 +918,22 @@ Rules:
         }
     }
 
+    /** Run a task, and leave its record closed and its workspaces refreshed however it ends. */
     async executeTask(task, taskId, onStep, metadata = {}) {
+        // Workspaces this task wrote to: a cancel or a crash does not undo an approved write.
+        const touchedWorkspaces = new Set();
+        try {
+            return await this.runTask(task, taskId, onStep, { ...metadata, touchedWorkspaces });
+        } catch (err) {
+            this.recordTask(taskId, { status: 'error', error: err.message, pendingApproval: null });
+            throw err;
+        } finally {
+            this.cancelledTasks.delete(taskId);
+            this.refreshTouchedWorkspaces(touchedWorkspaces, taskId);
+        }
+    }
+
+    async runTask(task, taskId, onStep, metadata) {
         const now = new Date().toISOString();
         this.recordTask(taskId, {
             task,
@@ -911,9 +1013,7 @@ Rules:
             ].join('\n')
             : '';
 
-        // Bounded transcript. ctx keeps no session, so every iteration re-sends
-        // the conversation — which made a plain growing string quadratic in
-        // tokens and eventually large enough to exceed ARG_MAX.
+        // Bounded transcript: every step re-sends the conversation.
         // Models <14B get a shorter prompt + tighter budget automatically.
         let compact = false;
         try {
@@ -932,81 +1032,43 @@ Rules:
             ? `\n\nActive workspace (absolute path — use this for any tool needing workspacePath, projectPath or a project root): ${metadata.projectId}`
             : '';
 
-        // The prompt budget governs what WE send. ctx then prepends its retrieved
-        // chunks on top, and the two together have to fit the model's context —
-        // 4096 tokens for qwen3.5:9b. At the default budget plus five chunks the
-        // total overflowed, and llama-server runs with --context-shift, which
-        // drops from the FRONT: the system prompt carrying the tool instructions.
-        // The model then answered with citations and no tool call, which is the
-        // agent_empty_answer path. It accounted for 9 of 22 iterations measured.
-        // Small models therefore get both a tighter budget and fewer chunks.
-        // Compaction is a response to a small serving window, not to a small
-        // model. Where the window is genuinely large, trimming the prompt just
-        // throws away context the model could have used — so ask, and only
-        // compact when it is warranted.
-        let smallContext = true;
-        let effectiveContext = null;
-        try {
-            const ctxWindow = await dependencyChecker.detectOllamaContext();
-            smallContext = ctxWindow.small;
-            effectiveContext = ctxWindow.effective;
-            if (!smallContext && compact) {
-                logger.info('agent_compact_relaxed', {
-                    taskId,
-                    configured: ctxWindow.configured,
-                    reason: 'serving context is large enough for the full prompt'
-                });
-            }
-        } catch (err) {
-            logger.warn('agent_context_probe_failed', { taskId, reason: err?.message });
-        }
+        // LocalModel asks Ollama for this window, so the budget is what is really
+        // served. A weak model on a small window gets the short prompt; the space
+        // that frees goes to files and results.
+        const windowTokens = servedContextTokens();
+        const compactPrompt = compact && windowTokens < FULL_PROMPT_TOKENS;
+        const budget = promptBudgetFor(windowTokens);
 
-        const trim = compact && smallContext;
-
-        // 9B is the floor YodaMan supports, not the ceiling. Where the window is
-        // genuinely larger, the budget grows with it instead of falling through
-        // to the flat figure that fitted a small model — otherwise a 32B model
-        // served at 131,072 tokens gets the same prompt as a 9B served at 8,192.
-        // Trimming still wins when it applies: a small window is a hard limit,
-        // not a preference.
-        const budget = promptBudgetFor(effectiveContext);
-        const promptChars = trim ? COMPACT_PROMPT_CHARS : budget.maxPromptChars;
-        const entryChars = trim ? undefined : budget.maxEntryChars;
-        const topK = trim ? COMPACT_TOP_K : undefined;
+        // Retrieval happens here, once, on the task itself and through the
+        // pipeline: Context Expert finds, Graphify ranks, OpenSpec tags.
+        const retrieved = metadata.projectId
+            ? await this.retrieveForTask(task, { projectId: metadata.projectId, taskId, maxChars: Math.floor(budget.maxPromptChars * RETRIEVED_SHARE) })
+            : '';
 
         const conversation = new ConversationBuffer({
-            ...(promptChars ? { maxPromptChars: promptChars } : {}),
-            ...(entryChars ? { maxEntryChars: entryChars } : {}),
-            system: (trim ? this.getCompactSystemPrompt() : this.getSystemPrompt()) + workspaceContext + uploadedFileContext,
-            brief,
-            task,
+            maxPromptChars: budget.maxPromptChars,
+            maxEntryChars: budget.maxEntryChars,
+            system: (compactPrompt ? this.getCompactSystemPrompt() : this.getSystemPrompt()) + workspaceContext + uploadedFileContext,
+            brief: brief + retrieved,
+            task: task + this.namedPluginHint(task),
         });
 
         let iteration = 0;
-        // Workspaces this task wrote to, refreshed once when the task ends.
-        const touchedWorkspaces = new Set();
         let finalAnswer = '';
         // What the agent has looked at, kept so running out of steps can
         // still point somewhere. See answerFromEvidence.
         const evidence = new Map();
+        // Calls that failed or were rejected, so the same one is not made again.
+        const refused = new Map();
 
         logger.info('agent_loop_started', { taskPreview: task.substring(0, 50) });
 
         while (iteration < this.maxIterations) {
-            if (this.isCancelled(taskId)) {
-                const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
-                this.recordTaskEvent(taskId, event);
-                if (onStep) onStep(event);
-                this.recordTask(taskId, { status: 'cancelled' });
-                this.cancelledTasks.delete(taskId);
-                return null;
-            }
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
 
             iteration++;
             logger.info('agent_iteration', { iteration, maxIterations: this.maxIterations });
 
-            // Scoping to the workspace is what makes retrieval mean anything —
-            // unscoped, ctx answers against every indexed project at once.
             const prompt = conversation.render();
             const stats = conversation.stats();
             logger.info('agent_prompt_built', {
@@ -1031,69 +1093,48 @@ Rules:
                 });
             }
 
-            const raw = await contextEngine.ask(prompt, { project: metadata.projectId, topK });
-            const output = stripCliNoise(raw.output);
+            const raw = await localModel.ask(prompt);
+            const output = String(raw.output || '');
 
-            if (this.isCancelled(taskId)) {
-                const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
-                this.recordTaskEvent(taskId, event);
-                if (onStep) onStep(event);
-                this.recordTask(taskId, { status: 'cancelled' });
-                this.cancelledTasks.delete(taskId);
-                return null;
-            }
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
             
             const response = output.trim();
             conversation.addAssistant(response);
 
-            // ctx can exit mid-generation and still have written part of an answer;
-            // ContextEngine.ask salvages it rather than losing it. But a truncated
-            // response must not be presented as a finished one — with ctx 1.4.0 this
-            // happens precisely when the model starts emitting a tool call, so the
-            // step that got cut off is usually the one that mattered.
+            // A reply can break off part way. What was written is kept, but it must
+            // not be presented as finished.
             if (raw.partial) {
                 logger.warn('agent_response_truncated', {
                     taskId,
                     iteration,
                     chars: response.length,
                     reason: raw.error,
-                    hint: 'ctx exited non-zero while streaming the answer. Answer salvaged but incomplete.',
+                    hint: 'The local model stopped before finishing. What it wrote was kept.',
                 });
                 const event = { type: 'response_truncated', taskId, iteration, message: raw.error };
                 this.recordTaskEvent(taskId, event);
                 if (onStep) onStep(event);
             }
 
-            // Generation produced nothing but the RAG citation block. Retrying is
-            // worth a step: this is intermittent, and accepting it means the user's
-            // answer is a list of filenames.
+            // Nothing usable came back. Retrying is worth a step.
             if (!hasSubstantiveAnswer(response)) {
                 logger.warn('agent_empty_answer', {
                     taskId,
                     iteration,
                     chars: response.length,
-                    hint: 'ctx returned citations with no generated text. Retrying with an explicit instruction.',
+                    hint: 'The model returned no answer. Retrying with an explicit instruction.',
                 });
-                conversation.addNote('Your previous response contained only citations and no answer. Reply with exactly ONE of: a direct answer in prose, or a single TOOL_CALL {"name":"readFile","parameters":{"filePath":"path/to/file"}} line.');
+                conversation.addNote('Your previous response had no answer in it. Reply with exactly ONE of: a direct answer in prose, or a single TOOL_CALL {"name":"readFile","parameters":{"filePath":"path/to/file"}} line.');
                 if (iteration < this.maxIterations) continue;
 
-                finalAnswer = 'Context Expert returned source citations but no generated answer, on every attempt. Check that the configured model is reachable (`yodaman doctor`) and that the prompt is within its context window. For reliable tool-calling, use a model with ≥14B parameters (e.g. qwen2.5:14b, codestral:22b, deepseek-coder-v2). Current model: see Health dashboard.';
+                finalAnswer = 'The local model returned no answer on any attempt. Check that it is reachable (`yodaman doctor`). A model of 14B or more calls tools more reliably (e.g. qwen2.5:14b, codestral:22b).';
                 break;
             }
 
-            // TOOL_CALL is the wire format; the angle-bracket form is still parsed
-            // because a model may emit it from habit.
-            //
-            // The delimiter is load-bearing, not cosmetic. Prompting qwen3.5:9b
-            // with the literal string "<tool_call>" flips it into Ollama's native
-            // function-calling mode, and ctx 1.4.0 mishandles the result: it puts
-            // an undefined into the follow-up messages array, its Ollama provider
-            // dereferences .content on it (message-mapper.ts:46), and the
-            // resulting TypeError is reported as "Failed to connect to Ollama
-            // server" because errors.ts:118 classifies every TypeError as a
-            // connection fault. Every agent task needing a tool died there. The
-            // plain-text delimiter never triggers native mode, so the loop works.
+            // TOOL_CALL is the wire format; <tool_call> is still parsed because a
+            // model may write it from habit.
             const extracted = extractToolCalls(response);
+            extracted.calls.forEach(({ call }) => this.prepareCall(call, metadata.projectId));
             const descriptorFor = (name) => (
                 toolBox.plugins && typeof toolBox.plugins.get === 'function'
                     ? toolBox.plugins.get(name)
@@ -1121,7 +1162,7 @@ Rules:
                 const event = { type: 'error', taskId, message: reason };
                 this.recordTaskEvent(taskId, event);
                 if (onStep) onStep(event);
-                this.recordTask(taskId, { status: 'error', error: reason });
+                this.recordTask(taskId, { error: reason });
                 conversation.addNote(`Error: ${reason}`);
 
                 // Only when nothing else survived. If some calls parsed, run
@@ -1169,9 +1210,10 @@ Rules:
 
                 // allSettled, not all: one failing read must not discard the
                 // results of the others — that is the defect being fixed.
-                const settled = await Promise.allSettled(
-                    extracted.calls.map(({ call }) => toolBox.callTool(call.name, call.parameters))
-                );
+                const keys = extracted.calls.map(({ call }) => JSON.stringify([call.name, call.parameters]));
+                const settled = await Promise.allSettled(extracted.calls.map(async ({ call }, i) => (refused.has(keys[i])
+                    ? { error: `You already made this exact call and it did not work: ${refused.get(keys[i])}` }
+                    : toolBox.callTool(call.name, call.parameters))));
 
                 // Recorded in CALL order, after every one has settled — never
                 // in completion order. ConversationBuffer.addToolResult
@@ -1183,8 +1225,9 @@ Rules:
                     const result = outcome.status === 'fulfilled'
                         ? outcome.value
                         : { error: outcome.reason?.message || 'tool failed' };
+                    if (result?.error && !refused.has(keys[i])) refused.set(keys[i], String(result.error));
 
-                    conversation.addToolResult(call.name, result);
+                    conversation.addToolResult(call.name, result, call.parameters);
                     collectEvidence(evidence, call.name, call.parameters, result);
                     const endEvent = { type: 'tool_end', taskId, tool: call.name, result };
                     this.recordTaskEvent(taskId, endEvent);
@@ -1195,9 +1238,6 @@ Rules:
             }
             // ───────────────────────────────────────────────────────────────
 
-            // Single-call path, unchanged. `toolCallMatch` keeps its original
-            // shape so the error handler below still reports the tool name.
-            //
             // Only the first call runs this turn, because the batch contains
             // something needing approval. The REST MUST BE ANNOUNCED: dropping
             // them quietly is the original defect wearing different clothes,
@@ -1214,26 +1254,18 @@ Rules:
                 );
             }
 
-            const first = extracted.calls[0];
-            const toolCallMatch = first ? [null, first.raw] : null;
+            const toolCall = extracted.calls[0]?.call;
 
-            if (toolCallMatch) {
+            const callKey = toolCall && JSON.stringify([toolCall.name, toolCall.parameters]);
+
+            if (toolCall && refused.has(callKey)) {
+                logger.info('agent_repeat_call_skipped', { taskId, iteration, tool: toolCall.name });
+                conversation.addNote(`You already made this exact ${toolCall.name} call and it did not work: ${refused.get(callKey)} Do something different, or tell the user why it failed.`);
+                continue;
+            }
+
+            if (toolCall) {
                 try {
-                    let rawJson = toolCallMatch[1].trim();
-                    // JSON repair for 9B models: fix trailing commas, unquoted keys, missing braces
-                    let toolCall;
-                    try {
-                        toolCall = JSON.parse(rawJson);
-                    } catch (parseErr) {
-                        const repaired = repairJSON(rawJson);
-                        if (repaired) {
-                            logger.info('agent_tool_call_repaired', { taskId, iteration, original: rawJson.slice(0, 80), repaired: repaired.slice(0, 80) });
-                            toolCall = JSON.parse(repaired);
-                        } else {
-                            throw parseErr;
-                        }
-                    }
-                    
                     // --- DIFF APPROVAL (The "Trust Gap") ---
                     //
                     // Gated on capability, not on a tool's name. This used to read
@@ -1246,37 +1278,17 @@ Rules:
                         ? toolBox.plugins.get(toolCall.name)
                         : null;
 
-                    // The schema promises the active workspace, and the reviewer
-                    // should see where the command will run before approving it.
-                    if (toolCall.name === 'executeCommand' && metadata.projectId && toolCall.parameters && !toolCall.parameters.cwd) {
-                        toolCall.parameters.cwd = metadata.projectId;
-                    }
-
-                    if (requiresApproval(toolCall.name, toolDescriptor || {})) {
+                    const gated = requiresApproval(toolCall.name, toolDescriptor || {});
+                    if (gated) {
                         const decision = await this.awaitApproval(toolCall, { taskId, onStep, metadata });
                         if (decision === 'cancelled') return null;
                         if (decision === 'rejected') {
                             conversation.addToolResult(toolCall.name, { error: REJECTED });
+                            refused.set(callKey, REJECTED);
                             continue;
                         }
                     }
                     // ---------------------------
-
-
-                    // A small model that has been told the workspace path still
-                    // drops it sometimes. The active project is not ambiguous —
-                    // the user selected it — so supply it rather than failing the
-                    // call and burning an iteration on a question we can answer.
-                    if (metadata.projectId && toolCall.parameters && typeof toolCall.parameters === 'object') {
-                        for (const key of ['workspacePath', 'projectPath', 'projectRoot']) {
-                            const declared = toolBox.plugins?.get?.(toolCall.name)?.parameters?.[key];
-                            const missing = toolCall.parameters[key] === undefined || toolCall.parameters[key] === '';
-                            if (declared && missing) {
-                                toolCall.parameters[key] = metadata.projectId;
-                                logger.info('agent_workspace_param_filled', { taskId, tool: toolCall.name, key });
-                            }
-                        }
-                    }
 
                     const startEvent = { type: 'tool_start', taskId, tool: toolCall.name, params: toolCall.parameters };
                     this.recordTaskEvent(taskId, startEvent);
@@ -1287,15 +1299,16 @@ Rules:
 
                     // Clipped on arrival: a large file read must not be re-sent in
                     // full on every remaining iteration.
-                    conversation.addToolResult(toolCall.name, result);
+                    conversation.addToolResult(toolCall.name, result, toolCall.parameters);
+                    if (result?.error) refused.set(callKey, String(result.error));
                     collectEvidence(evidence, toolCall.name, toolCall.parameters, result);
 
 
-                    // An accepted write makes the ctx index and the graph stale the
-                    // moment it lands. Mark the workspace dirty and refresh once
+                    // An accepted change (a write, a patch, a command) makes the ctx index
+                    // and the graph stale the moment it lands. Mark the workspace dirty and refresh once
                     // when the task ends, rather than rebuilding per write.
-                    if (MUTATING_TOOLS.has(toolCall.name) && !result?.error && metadata.projectId) {
-                        touchedWorkspaces.add(metadata.projectId);
+                    if (gated && !result?.error && metadata.projectId) {
+                        metadata.touchedWorkspaces.add(metadata.projectId);
                     }
 
                     const endEvent = { type: 'tool_end', taskId, tool: toolCall.name, result };
@@ -1305,22 +1318,23 @@ Rules:
                     logger.error('agent_tool_failed', err, {
                         taskId,
                         projectId: metadata.projectId,
-                        tool: toolCallMatch ? safeToolName(toolCallMatch[1]) : undefined,
+                        tool: toolCall.name,
                         userAction: 'agent_tool_call',
                         severity: 'high'
                     });
                     conversation.addNote(`Error: ${err.message}`);
+                    refused.set(callKey, err.message);
                     const event = { type: 'error', taskId, message: err.message };
                     this.recordTaskEvent(taskId, event);
                     if (onStep) onStep(event);
-                    this.recordTask(taskId, { status: 'error', error: err.message });
+                    this.recordTask(taskId, { error: err.message });
                 }
             } else {
                 logger.info('agent_task_completed');
                 // No tool call to act on. If the response was cut off, say so —
                 // otherwise a half-finished thought reads as a considered answer.
                 finalAnswer = raw.partial
-                    ? `${response}\n\n---\n⚠️ This answer is incomplete: the Context Expert CLI exited while streaming it — ${raw.error || 'unknown reason'}. Ask again, or run the tool the answer was reaching for directly.`
+                    ? `${response}\n\n---\n⚠️ This answer is incomplete: the local model stopped before finishing (${raw.error || 'unknown reason'}). Ask again, or run the tool the answer was reaching for directly.`
                     : response;
                 break;
             }
@@ -1333,21 +1347,12 @@ Rules:
         // answer — has said something more useful than "try smaller parts".
         if (iteration >= this.maxIterations && !finalAnswer) {
             logger.warn('agent_max_iterations_reached', { maxIterations: this.maxIterations, evidence: evidence.size });
-            finalAnswer = await this.answerFromEvidence({ conversation, evidence, metadata, topK, taskId });
-            if (this.isCancelled(taskId)) {
-                const event = { type: 'task_cancelled', taskId, message: 'Task cancelled.' };
-                this.recordTaskEvent(taskId, event);
-                if (onStep) onStep(event);
-                this.recordTask(taskId, { status: 'cancelled' });
-                this.cancelledTasks.delete(taskId);
-                return null;
-            }
+            finalAnswer = await this.answerFromEvidence({ conversation, evidence, metadata, taskId });
+            if (this.isCancelled(taskId)) return this.endCancelled(taskId, onStep);
         }
 
         this.recordTask(taskId, { status: 'completed', finalAnswer });
         this.recordTaskEvent(taskId, { type: 'final_answer', taskId, answer: finalAnswer });
-        this.cancelledTasks.delete(taskId);
-        this.refreshTouchedWorkspaces(touchedWorkspaces, taskId);
         return finalAnswer;
     }
 
@@ -1374,10 +1379,12 @@ Rules:
     }
 
     clearTasks() {
-        this.tasks.clear();
-        this.cancelledTasks.clear();
-        this.pendingApprovals.clear();
+        // A task still running, or waiting for a decision, is not history: dropping
+        // its approval resolver left it waiting for ever.
+        const active = [...this.tasks].filter(([, task]) => !FINISHED_STATUSES.has(task.status));
+        this.tasks = new Map(active);
         taskStore.clear();
+        active.forEach(([taskId, task]) => taskStore.upsert(taskId, task));
     }
 }
 
@@ -1389,9 +1396,7 @@ Rules:
 function repairJSON(raw) {
     let s = raw.trim();
     // Strip markdown backtick fences some models wrap JSON in
-    if (s.startsWith('```') && s.endsWith('```')) {
-        s = s.slice(3, -3).trim();
-    }
+    s = s.replace(/^```\w*\s*/, '').replace(/\s*```$/, '');
     // Fix trailing comma before }
     s = s.replace(/,\s*}/g, '}');
     // Fix trailing comma before ]
@@ -1407,10 +1412,10 @@ function repairJSON(raw) {
         }
     }
     // Add missing closing brace
-    if (s.startsWith('{') && !s.endsWith('}')) {
+    if (s.startsWith('{')) {
         const openBraces = (s.match(/{/g) || []).length;
         const closeBraces = (s.match(/}/g) || []).length;
-        s += '}'.repeat(openBraces - closeBraces);
+        s += '}'.repeat(Math.max(0, openBraces - closeBraces));
     }
     // Verify the repair actually parses
     try { JSON.parse(s); return s; } catch (_) { return null; }

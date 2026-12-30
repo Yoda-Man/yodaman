@@ -83,9 +83,9 @@ Each build SHALL record its state in `graphify-out/yodaman-build-status.json`: `
 - **WHEN** `YODAMAN_GRAPHIFY_BIN` names a file that does not exist, or the lookup falls back to a bare `graphify` that is not on PATH
 - **THEN** `status(path).available` is `false`
 
-#### Scenario: Status routes skip the scan
+#### Scenario: Status route
 - **WHEN** a client calls `GET /api/graphify/status?path=<workspace>`
-- **THEN** the response is `freshness(path, { scanSources: false })`, so `stale` is true only when no graph exists
+- **THEN** the response is `freshness(path)`, so Graph Studio's `Graph stale` label shows when the source is newer than the graph
 
 ### Requirement: Registered workspaces only
 Every `/api/graphify/*` route SHALL resolve its `path` (query for GET, body for POST) and MUST refuse a path that is not in `watchedDirectories`. Errors SHALL be JSON `{ error, code }` with the error's status, or 500 and a route-specific code.
@@ -138,7 +138,7 @@ Every `/api/graphify/*` route SHALL resolve its `path` (query for GET, body for 
 - **AND** no report gets 404 `Graphify report not found: <reportPath>` with `code` `graphify_report_missing`
 
 ### Requirement: Graph map preview
-`GET /api/graphify/map?path=<workspace>&limit=<n>&rank=<order|degree>` SHALL return a bounded, read-only view of the graph. It MUST NOT build or write anything, and MUST leave out nodes whose source file no longer exists and their links.
+`GET /api/graphify/map?path=<workspace>&limit=<n>&rank=<order|degree>` SHALL return a bounded, read-only view of the graph. It MUST NOT build or write anything, and MUST leave out nodes whose source file no longer exists or is minified (`*.min.js`, `.mjs`, `.cjs` or `.css`), and their links.
 
 #### Scenario: Shape
 - **WHEN** the map is requested

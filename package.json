@@ -1,6 +1,6 @@
 {
   "name": "yodaman",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "description": "YodaMan — local-first workspace intelligence. AI agent, semantic search, Graphify knowledge graphs, plugins, VS Code extension, mobile companion.",
   "author": "Marwa Trust Mutemasango <trustaldo@gmail.com>",
   "bin": {
@@ -25,7 +25,7 @@
   "scripts": {
     "start": "node start.js",
     "server": "node server.js",
-    "server:watch": "nodemon server.js",
+    "server:watch": "node --watch server.js",
     "client": "vite",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
     "build": "npm run vendor:sync && vite build",
@@ -33,21 +33,22 @@
     "desktop": "npm run build && electron electron/main.js",
     "desktop:pack": "npm run build && electron-builder --config electron-builder.json --dir",
     "desktop:dist": "npm run build && npm run test:render && electron-builder --config electron-builder.json && npm run test:packaged && npm run website:downloads",
-    "desktop:dist:all": "npm run build && npm run test:render && electron-builder --config electron-builder.json --mac --arm64 && npm run test:packaged && electron-builder --config electron-builder.json --win --linux --x64 && npm run website:downloads",
+    "desktop:dist:all": "npm run build && npm run test:render && electron-builder --config electron-builder.json --mac --arm64 && npm run test:packaged && electron-builder --config electron-builder.json --linux --x64 && npm run website:downloads",
     "test:render": "jest tests/electron/DesktopRenderSmoke.test.js tests/electron/GraphRenderSmoke.test.js",
     "website:downloads": "node scripts/sync-website-downloads.js",
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
-    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "audit:prod": "npm audit --omit=dev --audit-level=moderate",
     "test": "jest",
     "generate:protocol": "node scripts/generate-protocol.js",
     "release:smoke": "node scripts/release-smoke.js",
     "audit:vendored": "node scripts/audit-vendored.js",
     "test:plugins": "node scripts/plugin-smoke.js",
-    "release:verify": "npm run version:check && npm run build && npm run lint && npm test && npm run test:coverage && npm run audit:prod && npm run audit:vendored && npm run test:tools && npm run release:smoke && npm run test:journeys && npm run test:plugins && npm run test:approval && npm run test:packaged",
+    "release:verify": "npm run version:check && npm run build && npm run lint && npm run test:coverage && npm run audit:prod && npm run audit:vendored && npm run test:tools && npm run release:smoke && npm run test:journeys && npm run test:plugins && npm run test:approval && npm run test:agent && npm run test:packaged",
     "test:approval": "node scripts/approval-smoke.js",
     "test:tools": "node scripts/tools-smoke.js",
+    "test:agent": "node scripts/agent-eval.js",
     "health:watch": "node scripts/health-watchdog.js",
     "health:check": "node scripts/health-watchdog.js --once",
     "test:journeys": "node scripts/journey-smoke.js",
@@ -60,47 +61,72 @@
     "vendor:holocron": "node scripts/sync-holocron-layout.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "chokidar": "^6.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "chokidar": "^6.0.1",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "multer": "^2.5.0",
-    "simple-git": "^4.0.2",
+    "simple-git": "^4.3.0",
     "ws": "^8.22.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@babel/parser": "^8.0.10",
-    "@babel/traverse": "^8.0.10",
+    "@babel/parser": "^8.1.9",
+    "@babel/traverse": "^8.1.8",
     "@eslint/js": "^10.0.1",
-    "@fontsource-variable/inter": "^5.3.0",
-    "@fontsource-variable/outfit": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0",
-    "@tailwindcss/postcss": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.2",
-    "autoprefixer": "^10.6.2",
+    "@fontsource-variable/inter": "^6.0.1",
+    "@fontsource-variable/outfit": "^6.0.0",
+    "@fontsource/jetbrains-mono": "^6.0.1",
+    "@jest/environment-jsdom-abstract": "^30.5.2",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@vitejs/plugin-react": "^6.4.0",
     "babel-jest": "^30.5.2",
-    "concurrently": "^10.0.6",
-    "electron": "^45.2.0",
+    "concurrently": "^10.1.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "eslint": "^10.14.0",
-    "globals": "^17.13.0",
+    "globals": "^17.15.1",
     "jest": "^30.5.2",
-    "js-yaml": "^5.5.0",
-    "lucide-react": "^1.65.0",
-    "nodemon": "^3.1.14",
-    "postcss": "^8.5.32",
+    "js-yaml": "^5.6.1",
+    "jsdom": "^31.3.0",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sucrase": "^3.35.1",
-    "tailwindcss": "^4.3.3",
-    "three": "^0.187.0",
-    "vis-network": "^10.1.4",
+    "tailwindcss": "^4.3.5",
+    "three": "^0.188.0",
+    "vis-network": "^10.3.18",
     "vite": "^8.3.5"
   },
   "overrides": {
     "fast-uri": "^3.1.7",
-    "qs": "^6.16.0"
+    "qs": "^6.16.0",
+    "test-exclude": {
+      "glob": "^15.0.17",
+      "minimatch": "^11.0.28"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.28"
+    },
+    "app-builder-lib": {
+      "minimatch": "^11.0.28",
+      "semver": "^7.8.6",
+      "tar": "^8.2.2"
+    },
+    "@jest/reporters": {
+      "glob": "^15.0.17"
+    },
+    "jest-config": {
+      "glob": "^15.0.17"
+    },
+    "jest-runtime": {
+      "glob": "^15.0.17"
+    },
+    "@types/jsdom": {
+      "parse5": "^8.1.1"
+    }
   },
   "license": "MIT",
   "private": false,
@@ -152,14 +178,22 @@
     "collectCoverageFrom": [
       "backend/**/*.js",
       "shared/**/*.js",
+      "src/**/*.{js,jsx}",
       "!**/node_modules/**"
     ],
+    "testTimeout": 30000,
     "coverageThreshold": {
       "global": {
-        "statements": 62,
-        "branches": 51,
-        "functions": 58,
-        "lines": 63
+        "statements": 75,
+        "branches": 65,
+        "functions": 72,
+        "lines": 78
+      },
+      "./src/": {
+        "statements": 50,
+        "branches": 40,
+        "functions": 40,
+        "lines": 52
       }
     },
     "setupFiles": [

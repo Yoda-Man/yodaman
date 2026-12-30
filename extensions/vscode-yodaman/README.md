@@ -1,8 +1,10 @@
 # YodaMan VS Code Extension
 
-This is the first editor-native client for the YodaMan runtime.
+Use the YodaMan runtime from VS Code 1.90 or newer.
 
-## Current MVP
+The extension works with a runtime on the same computer. It sends no pairing token, so a runtime on another machine refuses it by default.
+
+## Features
 
 - Connects to a local YodaMan runtime.
 - Starts the runtime with the configured `yodaman.runtimeCommand`.
@@ -13,12 +15,12 @@ This is the first editor-native client for the YodaMan runtime.
 - Searches the workspace through `/api/search`.
 - Queues workspace reindexing through `/api/reindex`.
 - Opens runtime logs and index queue state from `/api/logs`.
-- Runs agent tasks through `/api/agent/task`. The web UI includes a **task presets** dropdown with a **📊 Impact Analysis** template that pre-fills a prompt for affected files, breaking changes, and suggested tests — toggle to the web UI's Agent Chat tab to use it directly.
+- Runs agent tasks through `/api/agent/task`. The web UI includes a **task presets** dropdown with a **📊 Impact Analysis** template that pre-fills a prompt for affected files, breaking changes, and suggested tests in its Agent Chat tab.
 - Streams task events into a `YodaMan` output channel.
 - Opens write proposals as VS Code diffs against the real target file when it exists.
 - Sends approval or rejection to `/api/agent/approve`.
 - Cancels the active task through `/api/agent/cancel`.
-- Uses the shared YodaMan API/SSE client and protocol declarations from the repository `shared/` package.
+- Bundles its own copy of the shared YodaMan API client, so it needs nothing from the repository.
 
 ## Development
 
@@ -35,7 +37,7 @@ The default runtime URL is `http://localhost:3090`. Change `yodaman.runtimeUrl` 
 
 Use `YodaMan: Start Local Runtime` if the runtime is not already running. The default command is `yodaman`; change `yodaman.runtimeCommand` if you prefer a repo-local command such as `npm start`.
 
-Task state and event history now come from the persisted runtime task history, so recent timelines can survive runtime restarts.
+Task state and event history come from the runtime's saved task history, so they survive a runtime restart.
 
 ## Commands
 

@@ -51,6 +51,32 @@ describe('ToolBox', () => {
         expect(fs.readFileSync(patchFile, 'utf8')).toBe('alpha\ndelta\ngamma\n');
     });
 
+    test('applyPatch writes the new text exactly, dollar signs included', async () => {
+        const file = path.join(tempDir, 'dollar.js');
+        const newText = 's.replace(/x/, "$& and $$ cost")';
+        fs.writeFileSync(file, 'const a = OLD;');
+        await toolBox.applyPatch({ filePath: file, oldText: 'OLD', newText });
+        expect(fs.readFileSync(file, 'utf8')).toBe(`const a = ${newText};`);
+    });
+
+    test('readFile returns the lines asked for and how many there are', async () => {
+        const file = path.join(tempDir, 'long.txt');
+        fs.writeFileSync(file, ['one', 'two', 'three', 'four'].join('\n'));
+        expect(await toolBox.readFile({ filePath: file, startLine: 2, endLine: 3 })).toEqual({ content: 'two\nthree', startLine: 2, totalLines: 4 });
+        expect((await toolBox.readFile({ filePath: file, startLine: '3' })).content).toBe('three\nfour');
+        await expect(toolBox.readFile({ filePath: file, startLine: 9 })).rejects.toThrow('has 4 lines');
+    });
+
+    test('only offered tools can be called, not other ToolBox methods', async () => {
+        await expect(toolBox.callTool('enablePlugin', 'x')).rejects.toThrow('Tool not found: enablePlugin');
+        await expect(toolBox.callTool('constructor', {})).rejects.toThrow('Tool not found');
+    });
+
+    test('a plugin cannot take the name of a built-in tool', () => {
+        expect(() => toolBox.validatePlugin({ name: 'writeFile', permissions: ['read'], execute: async () => ({}) }))
+            .toThrow('taken by a built-in tool');
+    });
+
     test('applyPatch should reject ambiguous matches', async () => {
         const patchFile = path.join(tempDir, 'ambiguous.txt');
         fs.writeFileSync(patchFile, 'same\nsame\n', 'utf8');
@@ -210,16 +236,22 @@ describe('plugin loading skips scaffolded test files', () => {
         const path = require('path');
         const toolBox = require('../../backend/infrastructure/ToolBox');
         const logger = require('../../backend/infrastructure/Logger');
-        const file = path.resolve(__dirname, '../../plugins', `scaffold-${process.pid}.test.js`);
+        // Its own folder: in the real plugins/ it broke suites scanning that folder.
+        const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'yodaman-plugins-'));
+        const file = path.join(dir, 'scaffold.test.js');
+        const plugin = path.join(dir, 'scaffold.js');
+        fs.writeFileSync(plugin, "module.exports = { name: 'scaffold-check', permissions: ['read'], execute: async () => ({}) };\n");
         // Stands in for a scaffolded Jest file, which cannot run as a plugin.
         fs.writeFileSync(file, "throw new Error('a test file was loaded as a plugin');\n");
         const failed = jest.spyOn(logger, 'error');
         try {
-            toolBox.loadPlugins();
+            toolBox.loadPlugins([dir]);
+            expect(toolBox.plugins.has('scaffold-check')).toBe(true);   // the folder was read
             expect(failed.mock.calls.filter(([message, , meta]) => message === 'toolbox_plugin_load_failed' && meta?.file === path.basename(file))).toEqual([]);
         } finally {
             failed.mockRestore();
-            fs.rmSync(file, { force: true });
+            toolBox.plugins.delete('scaffold-check');
+            fs.rmSync(dir, { recursive: true, force: true });
         }
     });
 });
@@ -261,4 +293,43 @@ describe('ToolBox data and schema', () => {
         const [, parameters] = toolBox.constructor.TOOL_SCHEMA.find(([name]) => name === 'searchCode');
         expect(parameters.top.note).toBe(`max 50, default ${pipelineDefault}`);
     });
+});
+
+describe('inline source is refused however it is spelled', () => {
+    test.each(['node -e 1', 'node --eval=1', 'node -pe 1', 'node --print=1', 'node --import=data:text/javascript,1', 'node --import data:text/javascript,1',
+        'python3 -c 1', 'python3 -cprint(1)', 'python3 -Bc 1'])('%s', (command) => {
+        expect(() => toolBox.assertCommandAllowed(command)).toThrow('executes inline source');
+    });
+
+    test.each(['node build.js', 'node --check a.js', 'node --test', 'python3 -m pytest', 'python3 -V'])('%s still runs', (command) => {
+        expect(() => toolBox.assertCommandAllowed(command)).not.toThrow();
+    });
+});
+
+describe('the audit log never keeps source text', () => {
+    test('patches and results are stored as lengths', () => {
+        expect(toolBox.sanitizeParameters({ filePath: 'a.js', oldText: 'secret', newText: 'secret2' }))
+            .toEqual({ filePath: 'a.js', oldText: '[6 chars]', newText: '[7 chars]' });
+        const kept = JSON.stringify([
+            toolBox.summarizeResult([{ content: 'secret' }]),
+            toolBox.summarizeResult('secret'),
+            toolBox.summarizeResult({ stdout: 'secret', exitCode: 0, results: [{ content: 'secret' }], nested: { content: 'secret' } })
+        ]);
+        expect(kept).not.toContain('secret');
+        expect(toolBox.summarizeResult({ message: 'Successfully wrote to a.js', exitCode: 0 })).toEqual({ message: 'Successfully wrote to a.js', exitCode: 0 });
+    });
+});
+
+test('a plugin whose onDisable throws at once is still disabled', () => {
+    toolBox.plugins.set('throws-on-disable', { name: 'throws-on-disable', onDisable() { throw new Error('boom'); } });
+    try {
+        expect(() => toolBox.disablePlugin('throws-on-disable')).not.toThrow();
+        expect(toolBox.plugins.has('throws-on-disable')).toBe(false);
+    } finally {
+        toolBox.plugins.delete('throws-on-disable');
+    }
+});
+
+test('the graphify plugin keeps to the same folders as every other tool', async () => {
+    await expect(require('../../plugins/graphify').execute({ action: 'build', path: '/etc' })).rejects.toThrow(/not allowed|outside|denied/i);
 });

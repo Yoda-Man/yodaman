@@ -25,7 +25,9 @@ module.exports = {
     async execute(parameters = {}) {
         // "Run graphify" names no action and no query: report the graph's status.
         const action = parameters.action || (parameters.query ? 'query' : 'status');
-        const projectPath = parameters.path || parameters.workspacePath || process.cwd();
+        // Required here, not above: ToolBox loads this file. Same folder rules as every built-in tool.
+        const projectPath = require('../backend/infrastructure/ToolBox')
+            .resolveAllowedPath(parameters.path || parameters.workspacePath || process.cwd());
 
         if (action === 'status') {
             return graphifyService.status(projectPath);

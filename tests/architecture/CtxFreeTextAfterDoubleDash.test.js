@@ -47,13 +47,6 @@ describe('ctx free-text arguments', () => {
         expect(argv.indexOf('--json')).toBeLessThan(argv.indexOf('--'));
     });
 
-    test('ctx ask passes the prompt after --', async () => {
-        await contextEngine.ask(QUERY);
-        const [argv] = execute.mock.calls[0];
-        expect(argv[0]).toBe('ask');
-        expectQueryAfterDoubleDash(argv);
-    });
-
     test('no other backend file builds a ctx search or ask argv the tests above do not cover', () => {
         const covered = new Set(['backend/infrastructure/ToolBox.js', 'backend/infrastructure/ContextEngine.js']);
         const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

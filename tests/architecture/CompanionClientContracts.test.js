@@ -62,20 +62,19 @@ describe('companion clients call only methods the client has', () => {
 
 describe('the extension packages an up-to-date copy of shared/', () => {
     const copyDir = 'extensions/vscode-yodaman/src/shared';
-    const copies = fs.readdirSync(path.join(ROOT, copyDir));
-
-    test('the copy includes the client', () => {
-        expect(copies).toContain('yodamanClient.js');
-    });
+    // Generated and not committed: a clean checkout has no copy, so none can be stale.
+    const present = fs.existsSync(path.join(ROOT, copyDir));
 
     // Fails after a shared/ change until `node extensions/vscode-yodaman/copy-shared.js` runs.
-    test.each(copies)('%s equals shared/', (name) => {
-        expect(read(`${copyDir}/${name}`)).toBe(read(`shared/${name}`));
+    (present ? test : test.skip)('every copied file equals shared/', () => {
+        const copies = fs.readdirSync(path.join(ROOT, copyDir));
+        expect(copies).toContain('yodamanClient.js');
+        expect(copies.filter((name) => read(`${copyDir}/${name}`) !== read(`shared/${name}`))).toEqual([]);
     });
 });
 
 describe('every JavaScript source ESLint reaches is linted with rules', () => {
-    const SKIP = new Set(['node_modules', '.git', 'dist', 'release', 'coverage', '.claude', 'graphify-out', 'ios', 'android']);
+    const SKIP = new Set(['node_modules', '.git', 'dist', 'downloads', 'coverage', '.claude', 'graphify-out', 'ios', 'android']);
     const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         if (SKIP.has(entry.name)) return [];
         const full = path.join(dir, entry.name);

@@ -43,6 +43,11 @@ function dataFile(name, env = process.env) {
     return path.join(dataDir(env), name);
 }
 
+/** Plugins the user adds. The bundled ones stay in the install folder, which every upgrade replaces. */
+function userPluginsDir(env = process.env) {
+    return path.join(dataDir(env), 'plugins');
+}
+
 function databasePath(env = process.env) {
     return env.YODAMAN_DB_PATH || path.join(dataDir(env), 'yodaman.db');
 }
@@ -124,6 +129,7 @@ module.exports = {
     configPath,
     databasePath,
     dataFile,
+    userPluginsDir,
     migrateLegacyData,
     prepareDataDir,
     describeDataFiles

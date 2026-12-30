@@ -57,3 +57,22 @@ describe('AuditLog', () => {
         expect(auditLog.list(2).map((entry) => entry.type)).toEqual(['third', 'second']);
     });
 });
+
+describe('AuditLog storage', () => {
+    afterEach(() => { jest.restoreAllMocks(); auditLog.clear(); });
+
+    test('a restart loads the newest 500 entries, oldest first', () => {
+        for (let i = 0; i < 510; i++) auditLog.record({ type: 'n', i, timestamp: new Date(1e12 + i).toISOString() });
+        auditLog.load();
+        expect(auditLog.entries).toHaveLength(500);
+        expect([auditLog.entries[0].i, auditLog.entries.at(-1).i]).toEqual([10, 509]);
+    });
+
+    test('a clear that failed says so and keeps the entries', () => {
+        const { db } = require('../../backend/infrastructure/Database');
+        auditLog.record({ type: 'kept' });
+        jest.spyOn(db, 'exec').mockImplementation(() => { throw new Error('disk full'); });
+        expect(() => auditLog.clear()).toThrow('disk full');
+        expect(auditLog.list()).toHaveLength(1);
+    });
+});

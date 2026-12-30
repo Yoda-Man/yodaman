@@ -5,7 +5,7 @@ const logger = require('./Logger');
 
 /** Never watched: generated output, vendored code, and VCS internals.
  * Shared with QueueService so the watcher and the indexer cannot drift apart. */
-const { IGNORED_DIRECTORIES } = require('../../shared/ignoredPaths');
+const { IGNORED_DIRECTORIES, IGNORED_FILE } = require('../../shared/ignoredPaths');
 
 /**
  * FileSystemWatcher (Infrastructure Layer)
@@ -33,6 +33,7 @@ class FileSystemWatcher {
         const relative = rootPath ? path.relative(rootPath, targetPath) : targetPath;
         // Empty means targetPath *is* the watch root; '..' means it sits outside it.
         if (!relative || relative.startsWith('..')) return false;
+        if (IGNORED_FILE.test(path.basename(relative))) return true;
         return relative.split(/[\\/]/).some((segment) => this.ignoredDirectories.includes(segment));
     }
 

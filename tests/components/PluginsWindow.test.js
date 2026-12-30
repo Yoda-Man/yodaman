@@ -59,13 +59,13 @@ describe('PluginsWindow page contract', () => {
         expect(manual).toContain('graphify:read');
     });
 
-    test('never offers to delete a shipped default, and shows a refused delete', () => {
+    test('never offers to delete a bundled plugin, and shows a refused delete', () => {
         // The trash button showed on every default but graphify; the server
         // answered 403 and the page only logged it.
         const text = source();
         const deleteButton = text.slice(text.indexOf('onClick={() => deletePlugin(') - 600, text.indexOf('onClick={() => deletePlugin('));
 
-        expect(deleteButton).toContain('{!plugin.isDefault && (');
+        expect(deleteButton).toContain('{!plugin.bundled && (');
         const handler = text.match(/const deletePlugin = async[\s\S]*?\n {4}\};/)[0];
         expect(handler).toMatch(/catch \(err\) \{\s*setStatus\(\{ type: 'error'/);
     });

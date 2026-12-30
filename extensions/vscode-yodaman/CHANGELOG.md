@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.8 - 2026-12-27
+
+- **Approvals show what you approve.** A command or plugin call shows its tool and arguments. Before, the dialog asked "Approve YodaMan write to null?".
+- **Blast Radius For This File** uses the file you clicked in the explorer, not the one that is open.
+
 ## 0.6.7 - 2026-11-21
 
 - **Ask About Workspace works again.** It failed every time with `mode is not defined`, because no lint rules covered the extension. ESLint now does.

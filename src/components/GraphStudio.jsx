@@ -66,8 +66,9 @@ export default function GraphStudio({ selectedProject }) {
   }, [selectedProject?.path, mode])
 
   useEffect(() => {
-    buildPollRef.current += 1
     loadGraphStudio()
+    // Stops a build poll when the workspace changes or the page goes away.
+    return () => { buildPollRef.current += 1 }
   }, [selectedProject?.path])
 
   useEffect(() => {

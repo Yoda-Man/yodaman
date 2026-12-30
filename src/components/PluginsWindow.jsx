@@ -5,6 +5,7 @@ import PluginAuthoringGuide from './PluginAuthoringGuide';
 
 export default function PluginsWindow() {
     const [plugins, setPlugins] = useState([]);
+    const [disabled, setDisabled] = useState([]);
     const [isUploading, setIsUploading] = useState(false);
     const [status, setStatus] = useState(null);
     // 'marketplace' | 'docs'. The docs used to be a plain <a> to /manual.html,
@@ -17,8 +18,9 @@ export default function PluginsWindow() {
 
     const loadPlugins = async () => {
         try {
-            const data = await api.getPlugins();
-            setPlugins(data);
+            const [loaded, off] = await Promise.all([api.getPlugins(), api.getDisabledPlugins()]);
+            setPlugins(loaded);
+            setDisabled(off);
         } catch (err) {
             console.error('Failed to load plugins:', err);
         }
@@ -45,6 +47,15 @@ export default function PluginsWindow() {
         } finally {
             setIsUploading(false);
             setTimeout(() => setStatus(null), 3000);
+        }
+    };
+
+    const setEnabled = async (name, enabled) => {
+        try {
+            await api.setPluginEnabled(name, enabled);
+            loadPlugins();
+        } catch (err) {
+            setStatus({ type: 'error', message: `Could not ${enabled ? 'enable' : 'disable'} ${name}: ${err.message}` });
         }
     };
 
@@ -131,12 +142,13 @@ export default function PluginsWindow() {
                     {/* Custom Plugins */}
                     {plugins.map((plugin, idx) => (
                         <div key={idx} className="p-8 rounded-[32px] bg-slate-900/40 border border-white/5 flex flex-col justify-between group hover:border-purple-500/30 transition-all relative overflow-hidden shadow-2xl">
-                            {/* The server refuses to delete the shipped defaults (403), so never offer it. */}
-                            {!plugin.isDefault && (
+                            {/* The server refuses to delete a bundled plugin (403), so never offer it. */}
+                            {!plugin.bundled && (
                                 <div className="absolute top-0 right-0 p-4">
                                     <button
                                         onClick={() => deletePlugin(plugin.name)}
-                                        className="h-8 w-8 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 opacity-0 group-hover:opacity-100 transition-all hover:bg-rose-500 hover:text-white"
+                                        aria-label={`Remove ${plugin.name}`}
+                                        className="h-8 w-8 rounded-full bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all hover:bg-rose-500 hover:text-white"
                                     >
                                         <Trash2 size={14} />
                                     </button>
@@ -168,6 +180,15 @@ export default function PluginsWindow() {
                                 </div>
                                 <div className="flex items-center justify-between">
                                     <span className="text-[10px] font-black uppercase tracking-widest text-purple-500/50">{plugin.name === 'graphify' ? 'Required Graph Layer' : 'Custom Skill'}</span>
+                                    {!plugin.isDefault && (
+                                        <button
+                                            onClick={() => setEnabled(plugin.name, false)}
+                                            aria-label={`Disable ${plugin.name}`}
+                                            className="ml-auto mr-3 rounded-lg border border-white/10 px-2 py-1 text-[10px] font-bold text-slate-400 hover:bg-white/10 hover:text-white"
+                                        >
+                                            Disable
+                                        </button>
+                                    )}
                                     <div className="flex items-center gap-1.5">
                                         <div className="h-1.5 w-1.5 bg-emerald-500 rounded-full shadow-[0_0_8px_rgba(16,185,129,0.5)]"></div>
                                         <span className="text-[9px] font-bold text-emerald-500 uppercase">{plugin.restricted ? 'Restricted' : 'Active'}</span>
@@ -177,8 +198,24 @@ export default function PluginsWindow() {
                         </div>
                     ))}
 
+                    {disabled.map(name => (
+                        <div key={name} className="p-8 rounded-[32px] bg-slate-900/20 border border-dashed border-white/10 flex flex-col justify-between">
+                            <div>
+                                <h3 className="text-xl font-bold text-slate-400 mb-2">{name}</h3>
+                                <p className="text-xs text-slate-500">Disabled. The agent cannot call it.</p>
+                            </div>
+                            <button
+                                onClick={() => setEnabled(name, true)}
+                                aria-label={`Enable ${name}`}
+                                className="mt-8 self-start rounded-xl border border-white/10 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-white/10 hover:text-white"
+                            >
+                                Enable
+                            </button>
+                        </div>
+                    ))}
+
                     {/* Empty State / Add New */}
-                    {plugins.length === 0 && (
+                    {plugins.length === 0 && disabled.length === 0 && (
                          <label className="p-8 rounded-[32px] bg-dashed border-2 border-white/5 border-dashed flex flex-col items-center justify-center gap-4 cursor-pointer hover:bg-white/5 transition-all text-slate-600 hover:text-slate-400 group">
                             <input type="file" accept=".js" onChange={handleFileUpload} className="hidden" />
                             <div className="h-12 w-12 rounded-full border border-current flex items-center justify-center group-hover:scale-110 transition-transform">

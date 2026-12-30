@@ -46,18 +46,7 @@ describe('gitService', () => {
         expect(history[0].filesChanged).toBeGreaterThanOrEqual(1);
     });
 
-    test('returns blame, change frequency, heatmap data, commit diff, and branch info', async () => {
-        const blame = await gitService.getFileBlame(workspace, 'alpha.js');
-        expect(blame[0]).toEqual(expect.objectContaining({
-            line: 1,
-            hash: expect.any(String),
-            author: 'Yoda Test',
-            content: 'const alpha = 2;'
-        }));
-
-        const frequency = await gitService.getChangeFrequency(workspace, 'alpha.js', 30);
-        expect(frequency).toBeGreaterThanOrEqual(2);
-
+    test('returns heatmap data, commit diff, and branch info', async () => {
         const heatmap = await gitService.getHeatmapData(workspace);
         expect(heatmap).toEqual(expect.arrayContaining([
             expect.objectContaining({
@@ -85,6 +74,19 @@ describe('gitService', () => {
                 message: 'Update alpha and beta'
             })
         }));
+    });
+
+    test('a workspace inside a larger repository gets paths from its own folder', async () => {
+        const inner = path.join(workspace, 'packages', 'app');
+        fs.mkdirSync(inner, { recursive: true });
+        fs.writeFileSync(path.join(inner, 'main.js'), 'const main = 1;\n');
+        git(workspace, ['add', '.']);
+        git(workspace, ['commit', '-m', 'Add app']);
+        const heatmap = await gitService.getHeatmapData(inner);
+        const files = Array.isArray(heatmap) ? heatmap : heatmap.files;
+        expect(files.map(file => file.filePath)).toEqual(['main.js']);
+        const diff = await gitService.getCommitDiff(inner, git(workspace, ['rev-parse', 'HEAD']));
+        expect(diff.files.map(file => file.path || file.filePath)).toEqual(['main.js']);
     });
 
     test('branch info counts commits ahead of and behind the upstream', async () => {

@@ -1,12 +1,12 @@
 # Companion Clients Specification
 
 ## Purpose
-Companion clients reach the local YodaMan runtime over its HTTP API from outside the desktop window. This capability covers the shared client and protocol in `shared/yodamanClient.js` and `shared/yodamanProtocol.js` (with their `.d.ts` files), the VS Code extension in `extensions/vscode-yodaman` (`package.json`, `extensions/vscode-yodaman/src/extension.js`, `extensions/vscode-yodaman/src/coreSurface.js`, `copy-shared.js`), the Expo mobile companion in `apps/mobile` (`App.js`, `components.js`, `app.json`, `apps/mobile/src/api/yodamanClient.js`), and how these clients authenticate with a pairing token.
+Companion clients reach the local YodaMan runtime over its HTTP API from outside the desktop window. This capability covers the shared client and protocol in `shared/yodamanClient.js` and `shared/yodamanProtocol.js` (with their `.d.ts` files), the VS Code extension in `extensions/vscode-yodaman` (`package.json`, `extensions/vscode-yodaman/src/extension.js`, `extensions/vscode-yodaman/src/coreSurface.js`, `copy-shared.js`), the Expo mobile companion in `apps/mobile` (`App.js`, `components.js`, `app.json`, `theme.js`, `apps/mobile/src/stardustView.js`, `apps/mobile/src/api/yodamanClient.js`), and how these clients authenticate with a pairing token.
 
 ## Requirements
 
 ### Requirement: Shared client factory
-`shared/yodamanClient.js` SHALL export `API_PATHS`, `createYodaManClient(runtimeUrl, options)`, `readEventStream` and `requestJson`. Every request SHALL join the runtime URL, with one trailing slash removed, to an `/api/...` path and send `Content-Type: application/json`.
+`shared/yodamanClient.js` SHALL export `API_PATHS`, `createYodaManClient(runtimeUrl, options)`, `describeApproval`, `readEventStream` and `requestJson`. Every request SHALL join the runtime URL, with one trailing slash removed, to an `/api/...` path and send `Content-Type: application/json`.
 
 #### Scenario: Request with a pairing token
 - **WHEN** a client is created with `createYodaManClient('http://192.168.1.20:3090/', { pairingToken: 'abc' })` and `status()` is called
@@ -18,7 +18,7 @@ Companion clients reach the local YodaMan runtime over its HTTP API from outside
 
 #### Scenario: Published paths
 - **WHEN** a consumer reads `API_PATHS`
-- **THEN** it maps `status`, `diagnostics`, `pairing`, `projects`, `ask`, `search`, `reindex`, `approve`, `cancel`, `tasks`, `pendingApprovals`, `policy`, `audit`, `health`, `readiness`, `plugins`, `sessions` and the five `stardust*` keys to `/api/status`, `/api/desktop/diagnostics`, `/api/pairing`, `/api/projects`, `/api/ask`, `/api/search`, `/api/reindex`, `/api/agent/approve`, `/api/agent/cancel`, `/api/agent/tasks`, `/api/agent/pending-approvals`, `/api/policy`, `/api/audit`, `/api/health`, `/api/readiness`, `/api/plugins`, `/api/sessions` and `/api/stardust/{board,drift,compose,context,diagnose}`
+- **THEN** it maps `status`, `diagnostics`, `pairing`, `projects`, `ask`, `search`, `reindex`, `approve`, `cancel`, `tasks`, `pendingApprovals`, `policy`, `audit`, `health`, `readiness`, `plugins` and the five `stardust*` keys to `/api/status`, `/api/desktop/diagnostics`, `/api/pairing`, `/api/projects`, `/api/ask`, `/api/search`, `/api/reindex`, `/api/agent/approve`, `/api/agent/cancel`, `/api/agent/tasks`, `/api/agent/pending-approvals`, `/api/policy`, `/api/audit`, `/api/health`, `/api/readiness`, `/api/plugins` and `/api/stardust/{board,drift,compose,context,diagnose}`
 
 ### Requirement: Client error messages
 `requestJson` SHALL turn a network failure into a runtime-unavailable error and a non-2xx response into an error carrying the server's message, with the HTTP `status` and the body's `code` set on the error. The original network error SHALL be kept as the `cause`.
@@ -40,7 +40,7 @@ Companion clients reach the local YodaMan runtime over its HTTP API from outside
 - **THEN** the thrown message is the body text, or `YodaMan request failed with HTTP <status>` when the body is empty
 
 ### Requirement: Client method surface
-The client object SHALL expose methods for status, projects, ask, search, reindex, tasks, approvals, policy, audit, logs, Graphify, health, readiness, plugins, sessions and the read-only Stardust routes, each mapped to one HTTP call with fixed defaults.
+The client object SHALL expose methods for status, projects, ask, search, reindex, tasks, approvals, policy, audit, logs, Graphify, health, readiness, plugins and the read-only Stardust routes, each mapped to one HTTP call with fixed defaults.
 
 #### Scenario: Workspace and query methods
 - **WHEN** `addProject(p)`, `removeProject(p)` and `updateProjectPath(p, n)` are called
@@ -64,8 +64,8 @@ The client's Stardust methods SHALL be GET requests only and SHALL send the work
 - **THEN** they request `/api/stardust/drift?projectRoot=<root>&minDependents=2` and `/api/stardust/compose?projectRoot=<root>&file=<file>&depth=2&limit=5`
 
 #### Scenario: Context file list
-- **WHEN** `stardustContext(root, ['a.js', 'b.js'])` is called
-- **THEN** it requests `/api/stardust/context` with `projectRoot` and `files=a.js,b.js`
+- **WHEN** `stardustContext(root, ['<a>', '<b>'])` is called
+- **THEN** it requests `/api/stardust/context` with `projectRoot` and `files=<a>,<b>`
 
 #### Scenario: No root
 - **WHEN** `stardustBoard()` or `stardustDiagnose()` is called with no root
@@ -152,7 +152,7 @@ On activation the extension SHALL create the `YodaMan` output channel and a left
 - **THEN** it warns `Set yodaman.runtimeCommand before starting the runtime.` and starts nothing
 
 ### Requirement: Extension ask, search and agent tasks
-The extension SHALL scope ask, search, reindex and agent tasks to the first workspace folder path. Agent tasks SHALL stream events into the output channel and gate each `awaiting_approval` event on a modal Approve or Reject choice shown beside a diff.
+The extension SHALL scope ask, search, reindex and agent tasks to the first workspace folder path. Agent tasks SHALL stream events into the output channel and gate each `awaiting_approval` event on a modal Approve or Reject choice that shows what will happen: the diff for a file, else the tool and its arguments (`describeApproval` in `shared/yodamanClient.js`).
 
 #### Scenario: Ask
 - **WHEN** the user runs `YodaMan: Ask About Workspace` with the runtime online
@@ -165,7 +165,11 @@ The extension SHALL scope ask, search, reindex and agent tasks to the first work
 
 #### Scenario: Write approval
 - **WHEN** an `awaiting_approval` event arrives
-- **THEN** the extension writes the proposal to its global storage `diffs` folder, opens `vscode.diff` titled `YodaMan proposal: <file>`, asks `Approve YodaMan write to <filePath>?`, and posts `approve(taskId, choice === 'Approve')`
+- **THEN** the extension writes the proposal to its global storage `diffs` folder, opens `vscode.diff` titled `YodaMan proposal: <file>`, asks `Approve YodaMan <tool> on <filePath>?`, and posts `approve(taskId, choice === 'Approve')`
+
+#### Scenario: Approval that names no file
+- **WHEN** the event is for a command, plugin or spec tool
+- **THEN** no diff opens, and the dialog asks `Approve YodaMan <tool>?` with one `<argument>: <value>` line for each argument
 
 #### Scenario: Cancel with no task
 - **WHEN** `YodaMan: Cancel Active Agent Task` runs with no active task
@@ -191,7 +195,7 @@ The `Agent` sidebar SHALL show four expanded groups: `Status & Info`, `Actions`,
 `extensions/vscode-yodaman/src/coreSurface.js` SHALL provide blast radius for the active file, the Stardust board, spec drift as Problems-panel diagnostics, runtime diagnostics, pending approvals and the plugin list, using the same client and availability check as `extension.js`.
 
 #### Scenario: Blast radius
-- **WHEN** `YodaMan: Blast Radius For This File` runs on an open file in a workspace
+- **WHEN** `YodaMan: Blast Radius For This File` runs on a file picked in the explorer, else the one open in the editor
 - **THEN** it calls `stardustCompose(root, relativePath, 2)` and prints dependents, blast radius, centrality, tests, the ids of the specs that mention the file, risk and note
 - **AND** it shows a warning when the file has dependents but no covering test, otherwise an information message
 
@@ -213,8 +217,8 @@ The `Agent` sidebar SHALL show four expanded groups: `Status & Info`, `Actions`,
 - **THEN** it shows `YodaMan: no pending approvals.` or `YodaMan: no plugins loaded.`
 
 #### Scenario: Approval decision
-- **WHEN** the user picks a pending approval and chooses `Approve` or `Reject`
-- **THEN** it posts `approve(taskId, choice === 'Approve')` and shows `YodaMan: approved <file>.` or `YodaMan: rejected <file>.`
+- **WHEN** the user picks a pending approval, reads its tool and arguments, and chooses `Approve` or `Reject`
+- **THEN** it posts `approve(taskId, choice === 'Approve')` and shows `YodaMan: approved <title>.` or `YodaMan: rejected <title>.`
 
 ### Requirement: Mobile app configuration
 The Expo app SHALL be named `YodaMan` with slug `yodaman-mobile`, scheme `yodaman`, bundle id and package `com.yodaman.mobile`, portrait dark UI, and SHALL allow cleartext local-network HTTP so it can reach a runtime on the user's own computer.
@@ -238,13 +242,17 @@ The mobile app SHALL start with runtime URL `http://127.0.0.1:3090` and an empty
 - **WHEN** the field does not start with `yodaman://pair`, or the link lacks `url` or `token`
 - **THEN** an alert `Pairing link failed` shows `Paste a yodaman://pair link into the Runtime URL field first.` or `Pairing link is missing url or token.`
 
+#### Scenario: Selected workspace
+- **WHEN** the user selects a workspace
+- **THEN** it is remembered by its path, and every request is scoped to that path
+
 #### Scenario: Request failure
 - **WHEN** any request fails
 - **THEN** an alert shows the error
 - **AND** only when the runtime gave no answer (the error has no HTTP `status`) does the header pill turn `Offline` and a `Runtime unavailable` notice tell the user to start the desktop app and check the URL and token; an answer such as an unregistered workspace leaves the connection shown as online
 
 ### Requirement: Mobile tabs
-The app SHALL show six tabs: `Connect`, `Ask`, `Stardust`, `Impact`, `Tasks` and `Approvals`. Stardust and Impact SHALL only read; the only write SHALL be approving or rejecting a write proposal after an alert confirmation.
+The app SHALL show six tabs: `Connect`, `Ask`, `Stardust`, `Impact`, `Tasks` and `Approvals`. Stardust and Impact SHALL only read; the only writes SHALL be approving or rejecting a proposal, after an alert confirmation, and cancelling a task.
 
 #### Scenario: Ask and search
 - **WHEN** the user asks or searches on the Ask tab
@@ -255,9 +263,9 @@ The app SHALL show six tabs: `Connect`, `Ask`, `Stardust`, `Impact`, `Tasks` and
 - **THEN** the app calls `stardustCompose(project, file, depth)` and shows the JSON result cut to 4000 characters
 
 #### Scenario: Approval gate
-- **WHEN** the user taps `Approve` or `Reject` on a pending approval and confirms the `Approve write?` or `Reject write?` alert
+- **WHEN** the user taps `Approve` or `Reject` on a pending approval and confirms the `Approve?` or `Reject?` alert
 - **THEN** the app posts the decision and reloads pending approvals
-- **AND** each card shows `Dependents` from `approval.impact.impactedCount`, and `Test coverage` from `approval.impact.testCount`: `<n> covering test(s)`, `no covering test`, or the impact's `reason` when it is unavailable
+- **AND** each card shows the file, or the tool with its arguments when there is no file, and for a file `Dependents` from `approval.impact.impactedCount`, and `Test coverage` from `approval.impact.testCount`: `<n> covering test(s)`, `no covering test`, or the impact's `reason` when it is unavailable
 
 #### Scenario: Drift list
 - **WHEN** the Stardust tab loads drift

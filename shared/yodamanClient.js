@@ -28,7 +28,6 @@ const API_PATHS = {
     health: '/api/health',
     readiness: '/api/readiness',
     plugins: '/api/plugins',
-    sessions: '/api/sessions',
     stardustBoard: '/api/stardust/board',
     stardustDrift: '/api/stardust/drift',
     stardustCompose: '/api/stardust/compose',
@@ -251,9 +250,6 @@ function createYodaManClient(runtimeUrl, options = {}) {
         plugins() {
             return request(API_PATHS.plugins);
         },
-        sessions() {
-            return request(API_PATHS.sessions);
-        },
 
         // ── Stardust ────────────────────────────────────────────────────
         // The desktop dashboard's read surface. Every one of these is a GET,
@@ -334,9 +330,24 @@ function createYodaManClient(runtimeUrl, options = {}) {
     };
 }
 
+/**
+ * What a client shows before a yes or no: `{ title, detail }`. A call that names
+ * no file (a command, a plugin) carries its arguments, and consent to
+ * "write to null" is no consent, so those are spelled out.
+ */
+function describeApproval(approval) {
+    const { tool = 'change', params = {} } = approval || {};
+    if (params.filePath) return { title: `${tool} on ${params.filePath}`, detail: '' };
+    const detail = Object.entries(params.arguments || {})
+        .map(([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`)
+        .join('\n');
+    return { title: tool, detail };
+}
+
 module.exports = {
     API_PATHS,
     createYodaManClient,
+    describeApproval,
     readEventStream,
     requestJson
 };

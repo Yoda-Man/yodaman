@@ -41,6 +41,8 @@ function isFrontend(sourcePath) {
 }
 
 module.exports = {
+    canInstrument: true,
+
     process(sourceText, sourcePath, options) {
         if (!isFrontend(sourcePath)) {
             return babelJest.process(sourceText, sourcePath, options);
@@ -57,7 +59,8 @@ module.exports = {
             production: true,
             filePath: sourcePath
         });
-        return { code };
+        // Without this, coverage reported 0% for src/ and shared/ whatever the tests ran.
+        return options.instrument ? babelJest.process(code, sourcePath, options) : { code };
     },
 
     // Jest uses this as the whole cache key, so it MUST vary with the file's
@@ -65,7 +68,7 @@ module.exports = {
     // entry and Jest serves whichever file was transformed first.
     getCacheKey(sourceText, sourcePath, options) {
         const delegated = isFrontend(sourcePath)
-            ? 'sucrase'
+            ? `sucrase${options.instrument}`
             : babelJest.getCacheKey(sourceText, sourcePath, options);
 
         return crypto

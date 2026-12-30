@@ -106,7 +106,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex flex-col h-screen bg-[#020617] text-slate-100 overflow-hidden font-inter">
+    <div className="relative flex flex-col h-screen bg-[#020617] text-slate-100 overflow-hidden font-inter">
       {/* Background Glows */}
       <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-indigo-600/5 rounded-full blur-[120px] pointer-events-none"></div>
       <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-purple-600/5 rounded-full blur-[120px] pointer-events-none"></div>
@@ -126,41 +126,41 @@ export default function App() {
           onUpdatePath={handleUpdateProjectPath}
         />
         
-        <div className="flex-1 flex flex-col relative">
+        <div className="flex-1 min-w-0 flex flex-col relative">
           {/* Tab Navigation */}
           <div className="flex items-end justify-between gap-4 p-4 pb-0">
             <div className="flex gap-1 min-w-0 overflow-x-auto custom-scrollbar">
               <button 
                 onClick={() => setActiveTab('chat')}
-                className={`flex items-center gap-2 px-6 py-2 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase tracking-widest ${activeTab === 'chat' ? 'bg-white/[0.03] text-indigo-400 border-indigo-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
+                className={`flex items-center gap-2 px-2.5 py-2 xl:px-6 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase xl:tracking-widest [&>svg]:hidden xl:[&>svg]:block ${activeTab === 'chat' ? 'bg-white/[0.03] text-indigo-400 border-indigo-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
               >
                 <MessageSquare size={14} />
                 Chat
               </button>
               <button 
                 onClick={() => setActiveTab('graph')}
-                className={`flex items-center gap-2 px-6 py-2 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase tracking-widest ${activeTab === 'graph' ? 'bg-white/[0.03] text-cyan-300 border-cyan-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
+                className={`flex items-center gap-2 px-2.5 py-2 xl:px-6 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase xl:tracking-widest [&>svg]:hidden xl:[&>svg]:block ${activeTab === 'graph' ? 'bg-white/[0.03] text-cyan-300 border-cyan-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
               >
                 <GitBranch size={14} />
                 Graph
               </button>
               <button 
                 onClick={() => setActiveTab('dashboard')}
-                className={`flex items-center gap-2 px-6 py-2 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase tracking-widest ${activeTab === 'dashboard' ? 'bg-white/[0.03] text-indigo-400 border-indigo-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
+                className={`flex items-center gap-2 px-2.5 py-2 xl:px-6 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase xl:tracking-widest [&>svg]:hidden xl:[&>svg]:block ${activeTab === 'dashboard' ? 'bg-white/[0.03] text-indigo-400 border-indigo-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
               >
                 <LayoutDashboard size={14} />
                 Dashboard
               </button>
               <button 
                 onClick={() => setActiveTab('plugins')}
-                className={`flex items-center gap-2 px-6 py-2 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase tracking-widest ${activeTab === 'plugins' ? 'bg-white/[0.03] text-indigo-400 border-indigo-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
+                className={`flex items-center gap-2 px-2.5 py-2 xl:px-6 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase xl:tracking-widest [&>svg]:hidden xl:[&>svg]:block ${activeTab === 'plugins' ? 'bg-white/[0.03] text-indigo-400 border-indigo-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
               >
                 <Puzzle size={14} />
                 Plugins
               </button>
               <button 
                 onClick={() => setActiveTab('stardust')}
-                className={`flex items-center gap-2 px-6 py-2 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase tracking-widest ${activeTab === 'stardust' ? 'bg-white/[0.03] text-amber-400 border-amber-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
+                className={`flex items-center gap-2 px-2.5 py-2 xl:px-6 rounded-t-2xl border-t border-x border-white/5 transition-all font-bold text-xs uppercase xl:tracking-widest [&>svg]:hidden xl:[&>svg]:block ${activeTab === 'stardust' ? 'bg-white/[0.03] text-amber-400 border-amber-500/30' : 'text-slate-500 hover:text-slate-300 hover:bg-white/[0.01]'}`}
               >
                 <Sparkles size={14} />
                 Stardust
@@ -169,7 +169,7 @@ export default function App() {
             <div className="mb-2 flex shrink-0 items-center gap-2">
               <button
                 onClick={() => setIsLogsOpen(true)}
-                className="flex items-center gap-2 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-4 py-2 text-xs font-bold uppercase tracking-widest text-cyan-200 transition-all hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white"
+                className="flex items-center gap-2 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-3 py-2 xl:px-4 text-xs font-bold uppercase xl:tracking-widest text-cyan-200 transition-all hover:border-cyan-400/50 hover:bg-cyan-500/20 hover:text-white"
                 title="Open runtime logs"
               >
                 <Terminal size={15} />
@@ -177,7 +177,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => setIsModalOpen(true)}
-                className="flex items-center gap-2 rounded-xl border border-indigo-500/20 bg-indigo-500/10 px-4 py-2 text-xs font-bold uppercase tracking-widest text-indigo-300 transition-all hover:border-indigo-400/50 hover:bg-indigo-500/20 hover:text-white"
+                className="flex items-center gap-2 rounded-xl border border-indigo-500/20 bg-indigo-500/10 px-3 py-2 xl:px-4 text-xs font-bold uppercase xl:tracking-widest text-indigo-300 transition-all hover:border-indigo-400/50 hover:bg-indigo-500/20 hover:text-white"
                 title="Open configuration"
               >
                 <Settings size={15} />
@@ -192,7 +192,8 @@ export default function App() {
             </div>
             <div style={{display: activeTab === 'graph' ? 'contents' : 'none'}}>
               <Suspense fallback={<div className="flex items-center justify-center h-48"><div className="animate-spin h-5 w-5 border-2 border-indigo-400 border-t-transparent rounded-full" /></div>}>
-                <GraphStudio selectedProject={selectedProject} />
+                {/* Keyed: a late answer for the last workspace must not land in this one. */}
+                <GraphStudio key={selectedProject?.path} selectedProject={selectedProject} />
               </Suspense>
             </div>
             <div style={{display: activeTab === 'dashboard' ? 'contents' : 'none'}}>

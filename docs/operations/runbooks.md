@@ -12,9 +12,10 @@ into this one.)
 2. Confirm `ctx --version` succeeds.
 3. Confirm `graphify --help` succeeds, or set `YODAMAN_GRAPHIFY_BIN`.
 4. Confirm `ollama --version` succeeds. `npm start` exits if any of these three is missing.
-5. Install dependencies with `npm install`.
-6. Start YodaMan with `npm start` (it runs `npm run dev`: the runtime plus the Vite dev server).
-7. Open `http://localhost:5190` for the development UI. The runtime API listens on `http://127.0.0.1:3090` (`YODAMAN_PORT` changes the port).
+5. An installed copy starts with `yodaman`; open `http://localhost:3090`. The remaining steps are for a source checkout.
+6. Install dependencies with `npm install`.
+7. Start YodaMan with `npm start` (it runs `npm run dev`: the runtime plus the Vite dev server).
+8. Open `http://localhost:5190` for the development UI. The runtime API listens on `http://127.0.0.1:3090` (`YODAMAN_PORT` changes the port).
 
 ## Stop the runtime
 
@@ -116,9 +117,10 @@ YodaMan also keeps local state, which does **not** self-rotate:
 
 - `yodaman.db` (task history and audit log, in the user's data folder; the Dashboard shows the path)
 - `sessions.json` (chat history), in the same data folder
+- `plugins/` (plugins the user added) and `plugins.json` (which plugins are disabled), in the same data folder
 - `audit-log.jsonl`, `task-history.jsonl`, `audit-log.json`, and `task-history.json` in the same data folder, written only when SQLite cannot be opened or a write to it fails
 
-To archive those, stop the runtime, move the files to a dated backup directory, then start the runtime again. Use `DELETE /api/audit` and `DELETE /api/agent/tasks` only when support intentionally wants to clear visible history.
+To archive those, stop the runtime, move the files to a dated backup directory, then start the runtime again. Use `DELETE /api/audit` and `DELETE /api/agent/tasks` only when support intentionally wants to clear visible history. Clearing the audit log works only from this computer.
 
 ## Runtime is listening but answers nothing (100% CPU)
 
@@ -151,8 +153,10 @@ fixed in 0.4.6). Assume any future variant has the same signature.
    it is not a permissions problem.
 4. Restart, then confirm recovery with `curl -m 5 .../api/readiness`. A healthy
    runtime answers in well under a second.
-5. If it wedges again, identify the workspace: remove watched directories from
-   `config.json` one at a time, restarting between each. Projects containing
+5. If it wedges again, identify the workspace: move watched directories in
+   `config.json` from `watchedDirectories` to `removedDirectories` one at a time,
+   restarting between each. Deleting the entry alone is not enough: startup adds
+   back every project Context Expert knows unless it is in `removedDirectories`. Projects containing
    symlink farms (Flutter `.plugin_symlinks/`, `node_modules/.bin`, pub caches)
    are the first to suspect. Escalate with the sample from step 2.
 
@@ -169,7 +173,9 @@ npm run health:check     # one probe; exit 0 healthy, 1 wedged, 2 down, 3 slow
 
 It probes `http://127.0.0.1:<YODAMAN_PORT>` (port 3090 by default), so a
 runtime moved with `YODAMAN_PORT` is watched where it runs. `YODAMAN_HEALTH_URL`
-points it at another address.
+points it at another address. `YODAMAN_WATCH_INTERVAL` (30000), `YODAMAN_WATCH_TIMEOUT`
+(10000) and `YODAMAN_WATCH_WARN` (3000) set, in milliseconds, how often it probes,
+when it gives up, and what counts as slow.
 
 The exit codes make it usable from cron, launchd, or a monitoring agent:
 
@@ -202,7 +208,7 @@ restart and destroy the only record of the cause.
 6. Poll `GET /api/graphify/build/status?path=/absolute/workspace` until the state is `succeeded`, `partial`, or `failed`.
 7. Treat `partial` as a valid large-graph outcome when `graph.json` and the report exist but `graph.html` was skipped by Graphify.
 8. If orphaned nodes are reported, run Sync Repository or `POST /api/reindex` for the workspace.
-9. If semantic extraction fails, confirm Ollama is running and the model named by `YODAMAN_GRAPHIFY_OLLAMA_MODEL` is available locally.
+9. If full semantic extraction (`YODAMAN_GRAPHIFY_FULL_EXTRACT=true`) fails, confirm Ollama is running and the model named by `YODAMAN_GRAPHIFY_OLLAMA_MODEL` is available locally.
 
 ## Handle out-of-disk errors
 
@@ -214,12 +220,10 @@ restart and destroy the only record of the cause.
 ## Roll back a release
 
 1. Stop the runtime.
-2. Nothing in the install folder needs preserving: `config.json` and `yodaman.db` live in the user's data folder from 0.5.9, and `sessions.json` and the JSON fallbacks from 0.6.4, so a reinstall leaves them untouched.
-3. Install the previous package version (`npm install -g yodaman@<previous-version>`), or check out the previous release commit. Git tags stop at `v0.4.4`, so later releases have no tag to check out.
-4. Run `npm install`.
-5. Restore preserved local state files.
-6. Start with `npm start`.
-7. Verify `/api/status`, `/api/desktop/diagnostics`, and one `/api/ask` request.
+2. Nothing in the install folder needs preserving: `config.json` and `yodaman.db` live in the user's data folder from 0.5.9, `sessions.json` and the JSON fallbacks from 0.6.4, `plugins.json` from 0.6.7, and added plugins from 0.6.8, so a reinstall leaves them untouched. A version before 0.6.8 does not load plugins from the data folder: they stay there, unused, until you upgrade again.
+3. Install the previous package version with `npm install -g yodaman@<previous-version>` and start it with `yodaman`.
+4. For a source checkout, check out the previous release commit instead, run `npm install`, then `npm start`. Git tags stop at `v0.4.4`, so later releases have no tag to check out.
+5. Verify `/api/status`, `/api/desktop/diagnostics`, and one `/api/ask` request.
 # Support Handover
 
 ## Ownership
@@ -278,12 +282,11 @@ Run from `core/`:
 npm run release:verify
 ```
 
-That chains every gate: version check, build, lint, tests, coverage, production
+That chains every gate: version check, build, lint, tests with coverage, production
 audit, vendored audit, the real-tools check, release smoke, the journey, plugin and approval smokes,
-and finally the packaged-app smoke. Ship only on exit 0. Then:
+the known-answer agent check, and finally the packaged-app smoke. Ship only on exit 0. Then:
 
 ```bash
-npm run build
 npm --cache /private/tmp/yodaman-npm-cache pack --dry-run
 yodaman doctor --graph
 ```
@@ -317,7 +320,7 @@ Expected results:
 
 | Symptom | First check | Recovery |
 | --- | --- | --- |
-| Runtime unreachable | `GET /api/desktop/diagnostics` or desktop recovery screen. | Restart managed runtime or run `npm start`. |
+| Runtime unreachable | `GET /api/desktop/diagnostics` or desktop recovery screen. | Restart the managed runtime, or run `yodaman` (`npm start` in a source checkout). |
 | Non-local client receives 401 | Pairing token missing, expired (tokens last 24 hours), or lost to a runtime restart (tokens are held in memory only). | Create a new pairing link with `POST /api/pairing`. |
 | Workspace missing | `GET /api/projects` and local `config.json`. | Re-add the workspace from Settings. |
 | Search stale or failing | Logs modal or `/api/logs?userAction=code_search`. | Check query errors and queue state, then run Sync Repository or `POST /api/reindex`. |

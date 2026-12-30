@@ -126,7 +126,7 @@ Stage 2 SHALL re-order hits by the blend semantic 0.50, proximity 0.20, centrali
 Stage 3 SHALL read every `.md` file under the workspace's `openspec/specs/` and mark each hit with the specs whose text cites its file. Tagging MUST be advisory: a workspace without specs keeps its hits untagged.
 
 #### Scenario: Covered hit
-- **WHEN** a spec cites `backend/core/SearchPipeline.js` and a hit has that path, or that file name
+- **WHEN** a spec cites `backend/core/SearchPipeline.js` and a hit's path equals it or ends with `/` followed by it, or the other way round
 - **THEN** the hit gets `specFlag: { covered: true, specs: [<spec ids>] }` with at most 3 ids, each the spec's path relative to `openspec/specs/`
 
 #### Scenario: Uncovered hit
@@ -154,7 +154,7 @@ The summary SHALL be written by the Ollama model ctx is configured with, read on
 
 #### Scenario: Prompt
 - **WHEN** a summary is requested
-- **THEN** the system posts to `http://127.0.0.1:11434/api/chat` with `stream: true`, `think: false` and `temperature` 0.2
+- **THEN** the system posts to `/api/chat` at `OllamaConfig.ollamaUrl()` (which honours `OLLAMA_HOST`) with `stream: true`, `think: false` and `temperature` 0.2
 - **AND** the prompt holds the query and at most 8 hits as `[n] <path>:<line>`, their spec ids when covered, and up to 700 characters of text each
 
 #### Scenario: Cache
@@ -175,7 +175,7 @@ All ctx calls SHALL spawn the binary found by `dependencyChecker.which('ctx')`, 
 #### Scenario: Exit codes
 - **WHEN** ctx exits 0, or exits non-zero with `--json` in its arguments and some stdout
 - **THEN** the call resolves with `{ output, code }`
-- **AND** otherwise it rejects with stderr, or `CLI command failed with code <code>`, carrying `partialOutput` and `exitCode`
+- **AND** otherwise it rejects with stderr, or `CLI command failed with code <code>`, carrying `exitCode`
 
 #### Scenario: Timeout and spawn failure
 - **WHEN** a `timeoutMs` is given and passes
@@ -202,18 +202,25 @@ All ctx calls SHALL spawn the binary found by `dependencyChecker.which('ctx')`, 
 - **THEN** `ctx_list_failed` is logged and the folder's basename is returned
 
 ### Requirement: Ask route
-`POST /api/ask` with `{ question, projectId? }` SHALL take `projectId` only as a registered workspace, by path or folder name, add the workspace's Graphify context and search pipeline hits to the prompt, and ask through `ContextEngine.ask` with a timeout of `YODAMAN_CTX_ASK_TIMEOUT_MS` (default 12000 ms), strip CLI noise and return `{ answer }`. When ctx fails, the answer MUST be built from the same hits.
+`POST /api/ask` with `{ question, projectId? }` SHALL take `projectId` only as a registered workspace, by path or folder name, add the workspace's Graphify context and search pipeline hits to the prompt, and ask the local model through `LocalModel.ask` with a timeout of `YODAMAN_CTX_ASK_TIMEOUT_MS` (default 120000 ms) and return `{ answer }`. When the model fails, the answer MUST be built from the same hits.
 
 #### Scenario: Graph context
 - **WHEN** `projectId` names a workspace
 - **THEN** the prompt holds the Graphify report (up to 4000 characters, without its `## Community Hubs (Navigation)` section) and `graphify query` output for the question
 - **AND** it holds the search pipeline's top 5 hits, ranked by Graphify and tagged with their OpenSpec specs
-- **AND** ctx is called as `ctx ask -p <index name> -- <prompt>`, refused over the prompt limit
 - **AND** the question and answer are saved to the session and to `graphify-out/memory` with `graphify save-result`
 
 #### Scenario: Fallback
-- **WHEN** `ctx ask` fails or times out
-- **THEN** `ask_ctx_fallback_started` is logged and the answer starts `YodaMan could not reach ctx ask (<error>), so it answered from local workspace context instead.`, followed by the graph context and numbered pipeline hits
+- **WHEN** the local model fails or times out
+- **THEN** `ask_model_fallback_started` is logged and the answer starts `The local model did not answer (<error>). This is what the search found instead.`, followed by the graph context and numbered pipeline hits
+
+#### Scenario: Graphify fails
+- **WHEN** `graphify query` fails or times out
+- **THEN** `ask_graph_failed` is logged and the question is still answered from the search hits
+
+#### Scenario: Model stops part way
+- **WHEN** the model fails after it has written part of the answer
+- **THEN** the answer is that part, followed by `_This answer is incomplete: <error>._`
 
 #### Scenario: Errors
 - **WHEN** `question` is missing, empty or over 20000 characters
@@ -222,28 +229,27 @@ All ctx calls SHALL spawn the binary found by `dependencyChecker.which('ctx')`, 
 - **AND** a `projectId` that is not a registered workspace gets 404 `workspace_not_registered`, and nothing is written into that folder
 - **AND** any other failure is 500 `{ error, code: "ask_failed", requestId }` and is logged as `ask_failed`
 
-### Requirement: CLI output cleanup
-Prose from ctx SHALL be cleaned by `stripCliNoise`, which removes banner glyph lines and lines starting `injected env`, `tip:`, or reading `Searching ...`, `Indexing ...` or `Loading ...`, and drops leading blank lines. It MUST keep citation lines, and MUST return the trimmed original when cleaning would leave nothing.
-
-#### Scenario: Banner removed
-- **WHEN** output starts with `◇ injected env (2)` then the answer
-- **THEN** only the answer remains
-
-#### Scenario: Error line
-- **WHEN** `summarizeCliError` reads stderr that begins with a `DeprecationWarning`
-- **THEN** it skips warning lines and returns the first line starting `Error`, `error`, `FATAL` or `Failed`, else the first naming an error, else `the CLI exited without a diagnostic`
-
-#### Scenario: Citations only
-- **WHEN** `hasSubstantiveAnswer` reads output that is only a `Sources:` block of `[n] path (score)` lines
-- **THEN** it returns false
-
 ### Requirement: Shared hit helpers
 Every consumer SHALL read hits through `shared/searchHits.js`, an ES module with no dependencies that the backend and the Vite frontend both import. `hitPath` MUST read `metadata.path`, then `filePath`, `path`, `file`.
 
 #### Scenario: Reading a hit
-- **WHEN** a hit is `{ filePath: "a/b.js", lineStart: 4, content: "x" }`
-- **THEN** `hitPath` is `a/b.js`, `hitLine` is 4 and `hitText` is `x`, and `hitLine` is null for a missing or non-positive line
+- **WHEN** a hit is `{ filePath: "<path>", lineStart: 4, content: "x" }`
+- **THEN** `hitPath` is `<path>`, `hitLine` is 4 and `hitText` is `x`, and `hitLine` is null for a missing or non-positive line
 
 #### Scenario: Chat file reference
 - **WHEN** `chipPath("README.md")` is called
 - **THEN** it returns `./README.md`, while paths with a directory part or a drive letter are returned with forward slashes and no prefix
+
+### Requirement: No retrieval outside the pipeline
+Model calls SHALL go through `backend/infrastructure/LocalModel.js`, which never retrieves. No code SHALL call `ctx ask`, because it retrieves by embedding the whole prompt and skips Graphify and OpenSpec.
+
+#### Scenario: Guard
+- **WHEN** a file spawns `ctx ask`, or calls Ollama's `/api/chat` or `/api/generate` outside `LocalModel.js`
+- **THEN** `tests/architecture/SearchPipelineBoundary.test.js` fails
+
+### Requirement: Citations alone are not an answer
+`hasSubstantiveAnswer` SHALL tell a real answer from output that holds only citations or nothing. YodaMan reads ctx through `--json`, so it does not clean ctx's prose.
+
+#### Scenario: Citations only
+- **WHEN** it reads output that is only a `Sources:` block of `[n] path (score)` lines
+- **THEN** it returns false

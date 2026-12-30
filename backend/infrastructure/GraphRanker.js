@@ -66,11 +66,6 @@ function resultPath(result) {
  */
 const indexCache = new Map();
 
-/** Test seam, and the escape hatch if a graph is ever rewritten in place. */
-function resetIndexCache() {
-    indexCache.clear();
-}
-
 /**
  * Build per-file degree counts and an undirected adjacency map of files.
  * Returns null when no usable graph exists.
@@ -289,4 +284,4 @@ function rerank(projectPath, results, { activeFile, weights } = {}) {
     }));
 }
 
-module.exports = { rerank, buildIndex, buildSpecIndex, resetIndexCache, DEFAULT_WEIGHTS, MAX_PROXIMITY_HOPS };
+module.exports = { rerank, buildIndex, buildSpecIndex, DEFAULT_WEIGHTS, MAX_PROXIMITY_HOPS };

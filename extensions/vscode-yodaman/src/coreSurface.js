@@ -18,6 +18,14 @@
  */
 const vscode = require('vscode');
 const path = require('path');
+const { describeApproval } = (() => {
+    try {
+        return require('./shared/yodamanClient');
+    } catch (err) {
+        if (err.code !== 'MODULE_NOT_FOUND') throw err;
+        return require('../../../shared/yodamanClient');
+    }
+})();
 
 let driftDiagnostics = null;
 
@@ -30,15 +38,15 @@ function init(context) {
 // ── Impact ────────────────────────────────────────────────────────────────
 
 /**
- * Blast radius for the file in the active editor: which specs describe it, what
+ * Blast radius for the file picked in the explorer, else the one in the editor: which specs describe it, what
  * depends on it, whether a test covers it. The question a developer asks right
  * before changing something, answered without leaving the file.
  */
-async function impactForActiveFile(deps) {
+async function impactForActiveFile(deps, uri) {
     const { getClient, getWorkspaceProjectId, ensureRuntimeAvailable, output } = deps;
 
-    const editor = vscode.window.activeTextEditor;
-    if (!editor) {
+    const file = uri?.fsPath || vscode.window.activeTextEditor?.document.uri.fsPath;
+    if (!file) {
         vscode.window.showWarningMessage('Open a file before asking for its blast radius.');
         return;
     }
@@ -49,7 +57,7 @@ async function impactForActiveFile(deps) {
     }
     if (!await ensureRuntimeAvailable()) return;
 
-    const relative = path.relative(projectRoot, editor.document.uri.fsPath) || editor.document.uri.fsPath;
+    const relative = path.relative(projectRoot, file) || file;
 
     await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: `YodaMan: blast radius for ${path.basename(relative)}` },
@@ -282,7 +290,7 @@ async function runtimeDiagnostics(deps) {
     vscode.window.showInformationMessage(`YodaMan — ${summary}`);
 }
 
-/** Pending write proposals, so approvals are reachable without a live task. */
+/** Pending approvals, so approvals are reachable without a live task. */
 async function showPendingApprovals(deps) {
     const { getClient, ensureRuntimeAvailable, output } = deps;
     if (!await ensureRuntimeAvailable()) return;
@@ -296,11 +304,11 @@ async function showPendingApprovals(deps) {
         }
         const picked = await vscode.window.showQuickPick(
             approvals.map((a) => ({
-                label: a.approval?.params?.filePath || a.taskId,
+                label: describeApproval(a.approval).title,
                 description: a.task || '',
                 approval: a
             })),
-            { title: 'Pending write proposals', placeHolder: 'Select one to inspect' }
+            { title: 'Pending approvals', placeHolder: 'Select one to inspect' }
         );
         if (!picked) return;
 
@@ -309,8 +317,8 @@ async function showPendingApprovals(deps) {
         output.appendLine(JSON.stringify(picked.approval, null, 2));
 
         const choice = await vscode.window.showWarningMessage(
-            `Approve the proposed write to ${picked.label}?`,
-            { modal: true },
+            `Approve YodaMan ${picked.label}?`,
+            { modal: true, detail: describeApproval(picked.approval.approval).detail },
             'Approve',
             'Reject'
         );

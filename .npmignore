@@ -9,7 +9,6 @@ audit-log.json
 audit-log.jsonl
 yodaman.db
 node_modules/
-release/
 dist/
 website/
 *.log

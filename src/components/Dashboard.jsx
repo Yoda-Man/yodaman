@@ -251,7 +251,7 @@ export default function Dashboard() {
                         ? { model: 'Ollama', provider: 'ollama', details: healthData.checks.ollama.version || '' }
                         : { model: 'n/a', provider: 'none' },
                     database: {
-                        sizeFormatted: healthData.memory ? `${(healthData.memory.rss / 1024 / 1024).toFixed(0)} MB` : '—',
+                        sizeFormatted: '—',
                         path: '—'
                     },
                     totalChunks: 0,
@@ -417,7 +417,7 @@ export default function Dashboard() {
                                     ) : null}
                                     {contextWindow.small && !contextWindow.managed ? (
                                         <span className="block text-[9px] text-slate-400 mt-1 leading-snug">
-                                            Set OLLAMA_CONTEXT_LENGTH=32768 where Ollama runs, then restart it.
+                                            Start YodaMan with OLLAMA_CONTEXT_LENGTH=32768 to raise it.
                                         </span>
                                     ) : null}
                                     {contextWindow.small && contextWindow.managed ? (

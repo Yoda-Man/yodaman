@@ -211,19 +211,27 @@ if (args[0] === 'create-plugin') {
         process.exit(1);
     }
     // The name becomes a file name, a JS identifier and a string literal, so
-    // `../x` must not write outside plugins/ and a quote must not break the source.
+    // `../x` must not write outside the plugins folder and a quote must not break the source.
     if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(pluginName)) {
         console.error(`Invalid plugin name "${pluginName}": use a letter, then letters, digits, - or _ (at most 64).`);
         process.exit(1);
     }
 
-    const pluginsDir = path.join(__dirname, '..', 'plugins');
+    // The user's own folder: the install's plugins/ is replaced by every upgrade.
+    const pluginsDir = require('../backend/infrastructure/DataPaths').userPluginsDir();
     const targetFile = path.join(pluginsDir, `${pluginName}.js`);
     const testFile = path.join(pluginsDir, `${pluginName}.test.js`);
     const readmeFile = path.join(pluginsDir, 'README.md');
 
-    if (fs.existsSync(targetFile)) {
-        console.error(`Plugin "${pluginName}" already exists at ${targetFile}`);
+    const existing = [targetFile, path.join(__dirname, '..', 'plugins', `${pluginName}.js`)].find((file) => fs.existsSync(file));
+    if (existing) {
+        console.error(`Plugin "${pluginName}" already exists at ${existing}`);
+        process.exit(1);
+    }
+
+    const toolBox = require('../backend/infrastructure/ToolBox');
+    if (toolBox.constructor.CALLABLE.has(pluginName) || toolBox.plugins.has(pluginName) || toolBox.disabledPlugins.has(pluginName)) {
+        console.error(`The name "${pluginName}" is taken by a built-in tool or an installed plugin. Choose another.`);
         process.exit(1);
     }
 
@@ -255,25 +263,25 @@ module.exports = {
 `;
 
     // Generate test file
-    const testSource = `const ${pluginName.replace(/-/g, '_')} = require('./${pluginName}');
+    const testSource = `const test = require('node:test');
+const assert = require('node:assert');
+const plugin = require('./${pluginName}');
 
-describe('${pluginName} plugin', () => {
-    it('should export name, description, permissions, parameters, and execute', () => {
-        expect(${pluginName.replace(/-/g, '_')}.name).toBe('${pluginName}');
-        expect(typeof ${pluginName.replace(/-/g, '_')}.description).toBe('string');
-        expect(Array.isArray(${pluginName.replace(/-/g, '_')}.permissions)).toBe(true);
-        expect(typeof ${pluginName.replace(/-/g, '_')}.parameters).toBe('object');
-        expect(typeof ${pluginName.replace(/-/g, '_')}.execute).toBe('function');
-    });
+test('exports what YodaMan needs', () => {
+    assert.equal(plugin.name, '${pluginName}');
+    assert.equal(typeof plugin.description, 'string');
+    assert.ok(Array.isArray(plugin.permissions));
+    assert.equal(typeof plugin.parameters, 'object');
+    assert.equal(typeof plugin.execute, 'function');
+});
 
-    it('should throw on missing required parameters', async () => {
-        await expect(${pluginName.replace(/-/g, '_')}.execute({})).rejects.toThrow('target is required');
-    });
+test('throws without its required parameter', async () => {
+    await assert.rejects(plugin.execute({}), /target is required/);
+});
 
-    it('should execute with valid parameters', async () => {
-        const result = await ${pluginName.replace(/-/g, '_')}.execute({ target: 'test' });
-        expect(result.message).toContain('test');
-    });
+test('runs with valid parameters', async () => {
+    const result = await plugin.execute({ target: 'test' });
+    assert.match(result.message, /test/);
 });
 `;
 
@@ -282,7 +290,7 @@ describe('${pluginName} plugin', () => {
     if (fs.existsSync(readmeFile)) {
         readmeContent = fs.readFileSync(readmeFile, 'utf8');
     } else {
-        readmeContent = '# YodaMan Plugin API Reference\n\n';
+        readmeContent = '# My YodaMan plugins\n\n';
     }
 
     const pluginEntry = [
@@ -333,7 +341,7 @@ describe('${pluginName} plugin', () => {
     console.log('📦 Plugin scaffold complete. Next steps:');
     console.log(`   1. Edit ${targetFile} to implement your tool logic`);
     console.log(`   2. Update parameters, description, and permissions`);
-    console.log(`   3. Run tests: npx jest ${testFile}`);
+    console.log(`   3. Run tests: node --test "${testFile}"`);
     console.log(`   4. Start YodaMan to load the plugin`);
     process.exit(0);
 }

@@ -116,7 +116,8 @@ describe('streaming the answer', () => {
     });
 
     test('says plainly when Context Expert has no local Ollama model, and asks again next time', async () => {
-        const { localModel } = fresh();
+        fresh();
+        const { localModel } = require('../../backend/infrastructure/LocalModel');
         contextEngine.executeJson.mockResolvedValueOnce({ llm: { provider: 'openai', model: 'gpt' } });
         await expect(localModel()).rejects.toThrow(/not set up with a local Ollama model \(found openai\)/);
         await expect(localModel()).resolves.toBe('qwen3.5:9b');

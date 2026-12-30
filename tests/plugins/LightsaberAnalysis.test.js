@@ -10,6 +10,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 jest.mock('../../backend/services/gitService', () => ({
     getHeatmapData: jest.fn(),
@@ -26,6 +27,7 @@ let ws;
 
 beforeEach(() => {
     ws = fs.mkdtempSync(path.join(os.tmpdir(), 'lightsaber-'));
+    execFileSync('git', ['init', '-q', ws]);
     jest.clearAllMocks();
 });
 afterEach(() => fs.rmSync(ws, { recursive: true, force: true }));
@@ -101,4 +103,13 @@ test('find-todos and test-coverage run without git', async () => {
     await expect(plugin.execute({ action: 'coupling', workspacePath: ws })).rejects.toThrow(/gitService/);
     await expect(plugin.execute({ action: 'find-todos', workspacePath: ws })).resolves.toMatchObject({ total: 1 });
     await expect(plugin.execute({ action: 'test-coverage', workspacePath: ws })).resolves.toHaveProperty('ratio');
+});
+
+test('a folder that is not a Git repository is an error, not an empty result', async () => {
+    fs.rmSync(path.join(ws, '.git'), { recursive: true });
+    for (const action of ['analyze', 'find-hotspots', 'report', 'coupling']) {
+        await expect(lightsaber.execute({ action, workspacePath: ws })).rejects.toThrow('is not a Git repository');
+    }
+    // The file actions never needed it.
+    await expect(lightsaber.execute({ action: 'find-todos', workspacePath: ws })).resolves.toMatchObject({ total: 0 });
 });

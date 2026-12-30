@@ -22,7 +22,7 @@ export default defineConfig({
     port: 5190,
     proxy: {
       '/api': {
-        target: 'http://localhost:3090',
+        target: `http://localhost:${process.env.YODAMAN_PORT || 3090}`,
         changeOrigin: true,
         // /api/stardust/live is a WebSocket; without this dev falls back to polling.
         ws: true,

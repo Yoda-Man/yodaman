@@ -49,7 +49,9 @@ class StardustWrapper {
     async _buildArgs(args) {
         const bin = await this._resolveBinary();
         if (bin === 'npx') {
-            return ['openspec', ...args];
+            // --no: only a copy already in the project. npx must never download one:
+            // installing is the user's choice, and "openspec" on npm is not this tool.
+            return ['--no', 'openspec', ...args];
         }
         return args;
     }
@@ -108,10 +110,9 @@ class StardustWrapper {
             proc.stderr.on('data', (data) => { stderr += data.toString(); });
 
             // Optional stdin
-            if (stdin) {
-                proc.stdin.write(stdin);
-                proc.stdin.end();
-            }
+            // Always closed: a question nobody can answer must fail now, not at the timeout.
+            proc.stdin.on('error', () => { /* the CLI exited first; 'close' reports it */ });
+            proc.stdin.end(stdin);
 
             proc.on('error', (err) => {
                 // A process that could not start (missing binary, missing
@@ -202,14 +203,11 @@ class StardustWrapper {
             result._debug.versionRawStderr = versionStderr;
             result._debug.versionExitCode = code;
             const versionOutput = (stdout + versionStderr).trim();
-            if (versionOutput) {
-                result.version = versionOutput;
-                result.installed = true;
-            } else if (success) {
-                result.installed = true;
-            }
+            // A failed spawn writes to stderr too, and that is no version.
+            result.installed = success;
+            if (success && versionOutput) result.version = versionOutput;
             if (!result.installed) {
-                result.errors.push(`Version check returned no output (exit code: ${code}). Raw stderr: "${versionStderr.slice(0, 200)}"`);
+                result.errors.push(`Version check failed (exit code: ${code}). Raw stderr: "${versionStderr.slice(0, 200)}"`);
             }
         } catch (err) {
             result.errors.push(`Version check threw: ${err.message}`);
@@ -250,18 +248,19 @@ class StardustWrapper {
      * @returns {Promise<{stdout: string, stderr: string, success: boolean}>}
      */
     async validate(itemName, { cwd } = {}) {
-        return this._runCommand(['validate', itemName], { cwd });
+        return this._runCommand(['validate', '--', itemName], { cwd });
     }
 
     /**
-     * Archive a completed change.
+     * Archive a completed change. `--yes`: the caller has already confirmed, and
+     * the CLI's own question about spec updates has nobody here to answer it.
      * @param {string} changeName
      * @param {object} [opts]
      * @param {string} [opts.cwd]
      * @returns {Promise<{stdout: string, stderr: string, success: boolean}>}
      */
     async archive(changeName, { cwd } = {}) {
-        return this._runCommand(['archive', changeName], { cwd });
+        return this._runCommand(['archive', '--yes', '--', changeName], { cwd });
     }
 
     /**

@@ -12,7 +12,7 @@ Move every version reference in one step, then add the new `CHANGELOG.md` entry 
 npm run version:bump -- <new-version>
 ```
 
-Verify. `release:verify` is the gate: ship only when it exits 0. It chains `version:check`, `build`, `lint`, `test`, `test:coverage`, `audit:prod`, `audit:vendored`, `test:tools` (the real Context Expert, Graphify, OpenSpec and Ollama start, and Graphify builds a real graph), `release:smoke`, `test:journeys`, `test:plugins`, `test:approval`, and `test:packaged`.
+Verify. `release:verify` is the gate: ship only when it exits 0. It chains `version:check`, `build`, `lint`, `test:coverage` (the unit suites, with the coverage floor), `audit:prod`, `audit:vendored`, `test:tools` (the real Context Expert, Graphify, OpenSpec and Ollama start, and Graphify builds a real graph), `release:smoke`, `test:journeys`, `test:plugins`, `test:approval`, `test:agent` (the real local model answers known-answer questions about this repository, which must be indexed), and `test:packaged`.
 
 ```bash
 npm run release:verify
@@ -34,7 +34,7 @@ node scripts/brew-formula.js            # rewrite url and sha256
 node scripts/brew-formula.js --check    # verify without writing
 ```
 
-Then copy the updated formula into the separate `homebrew-yodaman` tap repository.
+Then copy the updated formula into the separate `homebrew-yodaman` tap repository, as `Formula/yodaman.rb`.
 
 The root `.gitignore` excludes desktop, mobile, VS Code, dependency, and generated release artifacts so packaging and commits stay focused on source and release metadata.
 
@@ -49,7 +49,7 @@ cd extensions/vscode-yodaman
 npm run package
 ```
 
-`npm run package` runs `vsce package --no-dependencies`. The generated `vscode-yodaman-<version>.vsix` file is ignored by git; `npm run website:downloads` (from the repository root) copies it into `website/downloads/` alongside the desktop artifacts.
+`npm run package` runs `vsce package --no-dependencies`. The generated `vscode-yodaman-<version>.vsix` file is ignored by git; `npm run website:downloads` (from the repository root) copies it into `website/downloads/` alongside the desktop artifacts. Package it before running the desktop builds: they run that copy step but do not build the VSIX, and a missing file only prints a warning.
 
 Publish:
 
@@ -106,15 +106,15 @@ npm run submit:ios
 
 ## Desktop Clients
 
-Desktop builds are produced from the root package with Electron Builder (`electron-builder.json`), into `release/`:
+Desktop builds are produced from the root package with Electron Builder (`electron-builder.json`), straight into `website/downloads/`:
 
 ```bash
 npm run desktop:pack       # unpacked app directory only
 npm run desktop:dist       # host platform: dmg/zip (macOS), nsis/zip (Windows), AppImage/zip (Linux)
-npm run desktop:dist:all   # macOS arm64, then Windows and Linux x64
+npm run desktop:dist:all   # macOS arm64, then Linux x64
 ```
 
-Both `dist` scripts build the web app, run `test:render` before packaging and `test:packaged` against the packaged app, and finish with `npm run website:downloads`, which copies the current version's artifacts into `website/downloads/`. A Windows installer cross-built on macOS or Linux is not publishable (electron-builder needs Wine for NSIS), so `website:downloads` skips Windows artifacts off a Windows host; build them on a native runner with `.github/workflows/release.yml` (manual dispatch or a `v*` tag).
+Both `dist` scripts build the web app, run `test:render` before packaging and `test:packaged` against the packaged app, and finish with `npm run website:downloads`, which removes old versions and build leftovers, adds the VSIX and Holocron VR, and points the website's links at the new files. Upload the folder only after the script has finished. A Windows installer cross-built on macOS or Linux is not publishable (electron-builder needs Wine for NSIS), so build it on a native runner with `.github/workflows/release.yml` (manual dispatch or a `v*` tag).
 
 Generated installers, unpacked apps, and platform packages are ignored by git. Sign and notarize platform artifacts before publishing public downloads.
 

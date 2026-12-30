@@ -193,6 +193,7 @@ export default function SearchTrace({ projectRoot, focusFile, onOpenFile }) {
                                     <ResultRow
                                         key={`${hitPath(hit)}-${i}`}
                                         rank={i + 1}
+                                        activeFile={response.activeFile}
                                         hit={hit}
                                         weights={weights}
                                         onOpenFile={onOpenFile}
@@ -215,7 +216,7 @@ export default function SearchTrace({ projectRoot, focusFile, onOpenFile }) {
     );
 }
 
-function ResultRow({ rank, hit, weights, onOpenFile }) {
+function ResultRow({ rank, hit, weights, activeFile, onOpenFile }) {
     const file = hitPath(hit);
     const signal = hit?.graphSignal || null;
     const snippet = hitSnippet(hit);
@@ -268,7 +269,7 @@ function ResultRow({ rank, hit, weights, onOpenFile }) {
                             <SignalBar label="Spec" value={signal.specCoverage} weight={weights.specCoverage} color="emerald" />
                             <div className="pt-0.5 text-[9px] text-slate-600">
                                 {signal.hops === null || signal.hops === undefined
-                                    ? 'no proximity origin set'
+                                    ? (activeFile ? 'more than 3 hops from the active file, or not connected to it' : 'no proximity origin set')
                                     : signal.hops === 0
                                         ? 'this is the active file'
                                         : `${signal.hops} hop${signal.hops === 1 ? '' : 's'} from the active file`}

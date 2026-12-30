@@ -73,12 +73,12 @@ async function waitForServer(deadlineMs = 45000) {
     return false;
 }
 
-function runProbe(fileUrl) {
+function runProbe(workDir, fileUrl) {
     const electronBinary = require('electron');
     const probePath = path.join(__dirname, 'helpers', 'graphProbe.js');
 
     return new Promise((resolve, reject) => {
-        const child = spawn(electronBinary, [probePath], {
+        const child = spawn(electronBinary, [`--user-data-dir=${path.join(workDir, 'electron')}`, probePath], {
             cwd: rootDir,
             env: { ...process.env, PROBE_URL: fileUrl, ELECTRON_DISABLE_SECURITY_WARNINGS: '1' },
             stdio: ['ignore', 'pipe', 'pipe']
@@ -125,7 +125,7 @@ maybeDescribe('Graph Studio renders', () => {
         // writes the developer's own sessions, history or runtime.log.
         server = spawn(process.execPath, [path.join(rootDir, 'server.js')], {
             cwd: rootDir,
-            env: { ...process.env, NODE_ENV: 'production', YODAMAN_PORT: String(PORT), YODAMAN_DATA_DIR: path.join(workDir, 'data'), YODAMAN_LOG_DIR: path.join(workDir, 'logs') },
+            env: { ...process.env, NODE_ENV: 'production', YODAMAN_PORT: String(PORT), PATH: require('../helpers/brokenCtx')(workDir), YODAMAN_DATA_DIR: path.join(workDir, 'data'), YODAMAN_LOG_DIR: path.join(workDir, 'logs') },
             stdio: ['ignore', 'pipe', 'pipe']
         });
         serverUp = await waitForServer();
@@ -168,7 +168,7 @@ maybeDescribe('Graph Studio renders', () => {
         const file = path.join(workDir, 'graph.html');
         fs.writeFileSync(file, loadable, 'utf8');
 
-        const result = await runProbe(`file://${file}`);
+        const result = await runProbe(workDir, `file://${file}`);
 
         // Report the browser's own reason rather than a bare false.
         expect({ errors: result.consoleErrors, failures: result.failures, canvases: result.canvases })

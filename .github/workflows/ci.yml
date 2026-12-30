@@ -48,7 +48,7 @@ jobs:
       # vulnerable vis-network bundle shipped to users. The step below closes
       # that hole; do not remove one without the other.
       - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+        run: npm audit --omit=dev --audit-level=moderate
 
       - name: Audit vendored libraries that ship to users
         run: npm run audit:vendored

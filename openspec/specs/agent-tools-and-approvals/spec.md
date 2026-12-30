@@ -6,7 +6,7 @@ The agent acts on a workspace only through the tools in `backend/infrastructure/
 ## Requirements
 
 ### Requirement: Tool dispatch
-`callTool(name, parameters)` SHALL run a loaded plugin of that name first, after checking its permissions, then a ToolBox method of that name, and otherwise MUST throw `Tool not found: <name>`. Every call, successful or not, SHALL be recorded in the audit log.
+`callTool(name, parameters)` SHALL run a loaded plugin of that name first, after checking its permissions, then a tool the model is offered (`TOOL_SCHEMA`, plus `specInit`), and otherwise MUST throw `Tool not found: <name>`. Every call, successful or not, SHALL be recorded in the audit log.
 
 #### Scenario: Successful call
 - **WHEN** the agent calls `readFile`
@@ -33,7 +33,7 @@ The agent acts on a workspace only through the tools in `backend/infrastructure/
 - **THEN** `getBriefToolDefinitions()` lists every built-in and plugin tool as `name(params)` on one comma-separated line, with no descriptions
 
 ### Requirement: Read-only tools and gated tools
-A built-in tool SHALL run without asking only when it is on `READ_ONLY_TOOLS`; every other built-in name MUST require approval, so a new tool is gated until declared safe. A plugin with a non-empty permission list SHALL require approval when any permission is in `MUTATING_PERMISSIONS`.
+A built-in tool SHALL run without asking only when it is on `READ_ONLY_TOOLS`; every other built-in name MUST require approval, so a new tool is gated until declared safe. A plugin with a non-empty permission list SHALL run without asking only when every permission is on `SAFE_PERMISSIONS`; any other permission MUST pause.
 
 #### Scenario: Read-only list
 - **WHEN** `requiresApproval` is asked about `readFile`, `listFiles`, `searchCode`, `searchCodeFilesystem`, `impactOf`, `graphifyQuery`, `graphifyExplain`, `graphifyPath`, `graphifyAffected`, `specDrift`, `specDraft` or `specValidate`
@@ -45,7 +45,7 @@ A built-in tool SHALL run without asking only when it is on `READ_ONLY_TOOLS`; e
 
 #### Scenario: Plugins
 - **WHEN** a plugin declares `write`, `unrestricted`, `command`, `audit:write`, `agent:invoke`, `task:create` or `filesystem:write`
-- **THEN** its calls need approval, while a plugin declaring only `read`, `search` or `network` runs without asking
+- **THEN** its calls need approval, while a plugin declaring only `read` or `search` runs without asking, and one declaring `network` pauses
 - **AND** permissions are compared by exact membership, never by substring
 
 ### Requirement: Workspace sandbox
@@ -59,16 +59,24 @@ Every path a tool touches SHALL resolve inside an allowed root: the runtime's wo
 - **WHEN** a path, or a symlink inside a workspace, resolves outside every allowed root
 - **THEN** the tool throws `Path is outside allowed workspaces: <path>`
 
+#### Scenario: Graphify plugin
+- **WHEN** the agent calls the `graphify` plugin with a `path` outside every allowed root
+- **THEN** it throws `Path is outside allowed workspaces: <path>` and Graphify does not run
+
 #### Scenario: New file
 - **WHEN** `writeFile` targets a file that does not exist yet
 - **THEN** containment is checked on the nearest existing parent with the missing tail appended
 
 ### Requirement: File tools
-`readFile` SHALL return `{ content }`. `writeFile` SHALL create missing parent folders and replace the whole file. `applyPatch` SHALL replace `oldText` with `newText` only when `oldText` occurs exactly once.
+`readFile` SHALL return `{ content }`, or the lines from `startLine` to `endLine` with `{ content, startLine, totalLines }`. `writeFile` SHALL create missing parent folders and replace the whole file. `applyPatch` SHALL replace `oldText` with `newText` only when `oldText` occurs exactly once, and MUST write `newText` exactly as given.
 
 #### Scenario: Missing file
 - **WHEN** `readFile` or `applyPatch` names a file that does not exist
 - **THEN** it throws `File not found: <filePath>`
+
+#### Scenario: Start line past the end
+- **WHEN** `readFile` gets a `startLine` beyond the last line
+- **THEN** it throws `<filePath> has <n> lines; startLine <startLine> is past the end.`
 
 #### Scenario: Patch does not match once
 - **WHEN** `oldText` is absent, occurs more than once, or either text is not a string
@@ -89,6 +97,10 @@ Every path a tool touches SHALL resolve inside an allowed root: the runtime's wo
 - **WHEN** the command contains `; & | $ > <`, a backtick or a newline
 - **THEN** it throws ``Command blocked by policy: shell operators (; & | ` $ > <) are not permitted. Run one command at a time.``
 - **AND** `rm`, `/tmp/x` and `node -e ...` are refused as not allowlisted, a path, or `executes inline source`
+
+#### Scenario: Inline source in any spelling
+- **WHEN** the command is `node --eval=1`, `node -pe 1`, `node --import=data:...` or `python -cprint(1)`
+- **THEN** it is refused as `executes inline source`
 
 #### Scenario: Working directory
 - **WHEN** the model calls `executeCommand` without `cwd` while a workspace is selected
@@ -140,6 +152,10 @@ The agent SHALL reach OpenSpec through `specDrift`, `specDraft`, `specPropose`, 
 ### Requirement: Plugin permissions
 A plugin's permissions SHALL be lower-cased, de-duplicated and checked against a closed allowlist on load and before every call. A plugin that declares no permissions MUST be treated as `unrestricted`, and an unrestricted plugin MUST NOT run unless the `allowUnrestrictedPlugins` setting is on.
 
+#### Scenario: Name of a built-in
+- **WHEN** a plugin is named after a built-in tool, such as `writeFile`
+- **THEN** it is refused with `Plugin name writeFile is taken by a built-in tool`
+
 #### Scenario: Unsupported permission
 - **WHEN** a plugin declares a permission outside the allowlist
 - **THEN** it is refused with `Plugin <name> declares unsupported permissions: <list>`
@@ -150,7 +166,7 @@ A plugin's permissions SHALL be lower-cased, de-duplicated and checked against a
 
 #### Scenario: Workspace parameter filled in
 - **WHEN** the model calls a plugin that declares `workspacePath`, `projectPath` or `projectRoot` and leaves it empty
-- **THEN** the engine fills it with the active workspace after approval and before the call
+- **THEN** the engine fills it with the active workspace before the approval, so the reviewer sees it
 
 ### Requirement: Approval gate
 Every tool call that needs approval SHALL pass through `awaitApproval`, the single gate for model-requested and directly routed writes. The task MUST pause with status `awaiting_approval` and emit an `awaiting_approval` event, and the tool MUST NOT run until a decision arrives.
@@ -179,6 +195,10 @@ The approval SHALL show what the file will contain if approved, not just the arg
 - **WHEN** `oldText` occurs zero or several times
 - **THEN** `newContent` is `null` rather than a guessed diff
 
+#### Scenario: Lines that did not change
+- **WHEN** a change inserts one line at the top of a file
+- **THEN** the diff shows one added line, and every other line as unchanged
+
 #### Scenario: Chat card
 - **WHEN** Chat receives `awaiting_approval`
 - **THEN** it shows `Approval required — <tool>`, the blast radius, a line diff with added and removed counts, `[New file]` when there was no old content, and the buttons `Approve change` and `Reject`
@@ -199,7 +219,7 @@ When a workspace is selected and the call names a file, the gate SHALL attach th
 - **THEN** `specImpact` is `{ available: true, specCount, mentionedIn }`, and without a workspace it is `{ available: false, reason: "no projectId" }`
 
 #### Scenario: Spec references match whole path segments
-- **WHEN** one spec cites `logger.js` and another `src/my-app/auditlogger.js`, and the gated call edits `src/my-app/auditlogger.js` in the workspace
+- **WHEN** one spec cites `<log>.js` and another `src/<app>/audit<log>.js`, and the gated call edits `src/<app>/audit<log>.js` in the workspace
 - **THEN** `mentionedIn` lists only the second: a reference names a file when the two are equal or one ends with `/` followed by the other
 
 ### Requirement: Approval decision
@@ -229,7 +249,7 @@ When a workspace is selected and the call names a file, the gate SHALL attach th
 `npm run test:approval` (`scripts/approval-smoke.js`) SHALL drive the real agent and prove a write pauses and a rejection leaves the file untouched. `npm run test:tools` (`scripts/tools-smoke.js`) SHALL prove `ctx`, `graphify`, `openspec` and `ollama` start and that Graphify builds a real graph. Both MUST exit 1 on failure.
 
 #### Scenario: Approval smoke
-- **WHEN** Ollama answers at `127.0.0.1:11434` and an indexed, non-temporary workspace exists
+- **WHEN** Ollama answers at its configured address and an indexed, non-temporary workspace exists
 - **THEN** the script starts `server.js` on port 3097 (or `YODAMAN_SMOKE_PORT`, or uses `YODAMAN_SMOKE_URL`), asks the agent to replace `.yodaman-approval-smoke/sentinel.txt`, rejects the proposal, and checks the file at the pause and after rejection
 
 #### Scenario: Write escapes the gate

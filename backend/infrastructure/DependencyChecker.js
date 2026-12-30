@@ -373,7 +373,7 @@ function which(name) {
                 encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
             }).trim();
             const brewBin = path.join(brewPrefix, 'bin', name);
-            if (fs.existsSync(brewBin)) return brewBin;
+            if (isRunnable(brewBin)) return brewBin;
         } catch (_) { /* brew not available */ }
     }
 
@@ -383,7 +383,7 @@ function which(name) {
             const result = execFileSync('where', [name], {
                 encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
             }).trim().split('\n')[0];
-            if (result && isFile(result)) return result;
+            if (result && isRunnable(result)) return result;
         } catch (_) { /* where not available or not found */ }
     }
 
@@ -444,7 +444,9 @@ function isOlder(a, b) {
 function getVersion(binPath, versionArgs) {
     return new Promise((resolve) => {
         execFile(binPath, versionArgs, { timeout: 10000 }, (err, stdout, stderr) => {
-            const version = parseVersion(stdout);
+            // After a failure only a real number counts: "Error: broken install" is no version.
+            const parsed = parseVersion(stdout);
+            const version = err && !/^\d/.test(parsed || '') ? null : parsed;
             if (err && !version) {
                 const interpreter = err.code === 'ENOENT' && isFile(binPath) && shebangInterpreter(binPath);
                 if (interpreter) {
@@ -723,8 +725,8 @@ async function probeOllamaContext(model, configured, managed) {
         // Ollama unreachable or an older API — the caller reports it as unknown.
     }
 
-    // Unset means Ollama chose by VRAM, and the small tier is the common outcome.
-    const effective = configured || null;
+    // YodaMan names the window in every request, so this is what is served.
+    const effective = ollamaConfig.servedContextTokens({ configured });
     return {
         declared,
         configured,
@@ -734,10 +736,10 @@ async function probeOllamaContext(model, configured, managed) {
         small: effective === null || effective < SMALL_CONTEXT_THRESHOLD,
         advice: effective && effective >= SMALL_CONTEXT_THRESHOLD
             ? null
-            : `Ollama is serving a small context window${configured ? ` (${configured})` : ' (OLLAMA_CONTEXT_LENGTH is unset, so it is chosen by VRAM — often 4096)'}`
+            : `YodaMan is asking Ollama for a small context window (${effective} tokens)`
               + `${declared ? `, while this model supports ${declared.toLocaleString()}` : ''}. `
               + 'The agent prompt is trimmed to fit, which costs answer quality. '
-              + 'Raise it with OLLAMA_CONTEXT_LENGTH=32768 in the environment Ollama runs under, then restart Ollama.'
+              + (managed ? 'Raise it from the Dashboard, which restarts Ollama.' : 'Start YodaMan with OLLAMA_CONTEXT_LENGTH=32768 to raise it.')
     };
 }
 

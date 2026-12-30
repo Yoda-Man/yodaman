@@ -50,6 +50,7 @@ Help and version MUST be answered before any backend module is loaded, so they p
 #### Scenario: Plan contents
 - **WHEN** the plan is built
 - **THEN** it lists `~/.yodaman`, the runtime config.json and yodaman.db, each state file of `DATA_FOLDER_STATE` in `shared/generatedPaths.js` that exists in the data folder (`sessions.json`, `plugins.json`, `audit-log.json`, `audit-log.jsonl`, `task-history.json`, `task-history.jsonl`), and each workspace's `.yodaman-doc-chunks` and `graphify-out`
+- **AND** the `plugins` folder in the data folder is listed as `The plugins you added`
 - **AND** the data folder itself and anything else in it is never listed
 - **AND** the manual step `npm uninstall -g yodaman` says it removes the program itself, never the data files listed
 - **AND** each workspace's `openspec` folder is listed as protected and never removed, and a workspace that is a filesystem root or too broad is skipped
@@ -91,7 +92,7 @@ Help and version MUST be answered before any backend module is loaded, so they p
 - **THEN** it prints `Dependency health check failed: <message>` and exits 1
 
 ### Requirement: Plugin scaffold
-`yodaman create-plugin <name>` SHALL write `plugins/<name>.js` and `plugins/<name>.test.js` in the package's own `plugins/` folder and append a `## <name>` section to `plugins/README.md`. The scaffold MUST declare `permissions: ['read']` and an `execute` that throws `target is required` without `target`.
+`yodaman create-plugin <name>` SHALL write `plugins/<name>.js` and `plugins/<name>.test.js` in `plugins/` in the data folder and append a `## <name>` section to `README.md` there. It MUST NOT write to the package's own folder, which upgrades replace. The test SHALL use only Node, so `node --test <file>` runs it. The scaffold MUST declare `permissions: ['read']` and an `execute` that throws `target is required` without `target`.
 
 #### Scenario: Missing name
 - **WHEN** the user runs `yodaman create-plugin`
@@ -102,11 +103,11 @@ Help and version MUST be answered before any backend module is loaded, so they p
 - **THEN** it prints `Invalid plugin name "<name>": use a letter, then letters, digits, - or _ (at most 64).`, writes nothing and exits 1
 
 #### Scenario: Existing plugin
-- **WHEN** `plugins/<name>.js` already exists
+- **WHEN** `<name>.js` already exists there or among the bundled plugins
 - **THEN** it prints `Plugin "<name>" already exists at <path>` and exits 1
 
 #### Scenario: README already has the entry
-- **WHEN** plugins/README.md already contains `## <name>`
+- **WHEN** that README.md already contains `## <name>`
 - **THEN** the README is left unchanged and the CLI says so
 
 ### Requirement: npm start launcher
@@ -118,7 +119,7 @@ Help and version MUST be answered before any backend module is loaded, so they p
 
 #### Scenario: Graphify missing
 - **WHEN** `<graphify> --help` fails
-- **THEN** it prints `Install it with: python3 -m pip install --user graphifyy` and the `YODAMAN_GRAPHIFY_BIN` hint and exits 1
+- **THEN** it prints `Install it with: python3 -m pip install --user graphifyy` (with `--break-system-packages` on macOS) and the `YODAMAN_GRAPHIFY_BIN` hint and exits 1
 
 ### Requirement: MCP server transport
 `yodaman-mcp` SHALL serve the Model Context Protocol over stdio as server `yodaman` with the package version. stdout MUST carry only protocol messages, and diagnostics SHALL go to stderr prefixed `[yodaman-mcp] `. `--help`/`-h` and `--version`/`-v` MUST print and exit without starting the server.

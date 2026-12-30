@@ -9,23 +9,23 @@ YodaMan is a local-first workspace intelligence platform for software developers
 | Feature | Description | Status |
 |---------|-------------|--------|
 | **Semantic Code Search** | Natural-language search ranked by four signals: similarity, proximity, graph centrality, and spec coverage | ✅ Stable |
-| **Approval Gate** | Every action that changes anything pauses for a decision, with a diff and its graph-derived blast radius | ✅ Stable (0.6.7) |
+| **Approval Gate** | Every action that changes anything pauses for a decision, showing the diff or the exact arguments, and the graph-derived blast radius for a file | ✅ Stable (0.6.8) |
 | **Agent Tasks** | Autonomous AI agent for multi-step coding work | ✅ Stable |
 | **MCP Server** | Exposes search, graph, impact and spec drift to Cursor, Claude Code and Zed over stdio — read-only, no egress | ✅ Stable |
 | **Graphify Knowledge Graphs** | Mandatory graph construction from project structure | ✅ Stable |
-| **Plugin System** | Extend the agent with JavaScript plugins | ✅ Stable (0.6.7) |
-| **Pre-Installed Plugins** | CodeTrooper, Droid-Sweep, Grand Inquisitor, Lightsaber, Holocron VR, Graphify | ✅ Stable (0.6.7) |
-| **Legacy Plugin Support** | Auto-wraps onLoad/onEnable plugins | ✅ Stable (0.6.7) |
-| **Zip Plugin Upload** | Upload plugins as .zip files | ✅ Stable (0.6.7) |
-| **Centralized Settings** | Security switches and the editor hand-off managed from the Settings dialog; environment variables can override them | ✅ Stable (0.6.7) |
+| **Plugin System** | Extend the agent with JavaScript plugins | ✅ Stable (0.6.8) |
+| **Pre-Installed Plugins** | CodeTrooper, Droid-Sweep, Grand Inquisitor, Lightsaber, Holocron VR, Graphify | ✅ Stable (0.6.8) |
+| **Legacy Plugin Support** | Auto-wraps onLoad/onEnable plugins | ✅ Stable (0.6.8) |
+| **Plugin Upload** | Upload plugins as `.js` or `.zip` files; off by default | ✅ Stable (0.6.8) |
+| **Centralized Settings** | Security switches and the editor hand-off managed from the Settings dialog; environment variables can override them | ✅ Stable (0.6.8) |
 | **Desktop App** | Electron shell with managed runtime | ✅ Stable |
 | **VS Code Extension** | Editor-native agent access | ✅ Stable |
 | **Mobile Companion** | React Native app for monitoring and approvals | ⚠️ Beta |
 | **Website + Downloads** | Public site with platform builds | ✅ Stable |
 
-## Current Status (0.6.7)
+## Current Status (0.6.8)
 
-- **Version**: 0.6.7
+- **Version**: 0.6.8
 - **License**: MIT
 - **Runtime**: Node.js 24+ / Express
 - **Frontend**: React 19 + Vite + Tailwind CSS
@@ -87,14 +87,15 @@ React, Vite and Tailwind are build-time dependencies bundled into `dist/`.
 ### Upgrades
 - See `UPGRADING.md` for version-to-version notes
 - Settings live in `config.json` in the user's data folder, outside the install, so upgrades keep them; environment variables override them at runtime
+- Plugins you add live in `plugins/` in the same data folder, so upgrades keep them too
 - Plugins without an `execute()` (onLoad/onEnable format) are auto-wrapped as legacy plugins
 
 ## Key Metrics
 
 | Metric | Value |
 |--------|-------|
-| Lines of code (backend + shared) | ~14,800 |
-| Lines of code (frontend, `src/`) | ~11,200 |
+| Lines of code (backend + shared) | ~15,200 |
+| Lines of code (frontend, `src/`) | ~11,300 |
 | Desktop download (macOS `.dmg`, arm64) | 135 MB |
 | Desktop download (Windows Setup `.exe`) | 132 MB |
 | Desktop download (Linux `.AppImage`) | 135 MB |
@@ -103,5 +104,5 @@ React, Vite and Tailwind are build-time dependencies bundled into `dist/`.
 
 - **Author**: Marwa Trust Mutemasango
 - **Repository**: github.com/Yoda-Man/yodaman
-- **npm**: `yodaman` (0.6.7)
+- **npm**: `yodaman` (0.6.8)
 - **License**: MIT

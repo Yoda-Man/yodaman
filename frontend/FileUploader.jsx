@@ -18,19 +18,20 @@ export default function FileUploader({ files = [], onFilesChange, disabled = fal
 
     setUploading(true)
     setError('')
+    const uploaded = []
     try {
-      const uploaded = []
       for (const file of selectedFiles) {
         uploaded.push(await api.uploadTempFile(file))
       }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      // Those that arrived before one failed are attached, so list them.
       const existingIds = new Set(files.map(file => file.fileId))
       onFilesChange([
         ...files,
         ...uploaded.filter(file => !existingIds.has(file.fileId))
       ])
-    } catch (err) {
-      setError(err.message)
-    } finally {
       setUploading(false)
     }
   }

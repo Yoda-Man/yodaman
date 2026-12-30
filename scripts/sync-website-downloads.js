@@ -5,7 +5,7 @@ const rootDir = path.resolve(__dirname, '..');
 const downloadsDir = path.join(rootDir, 'website', 'downloads');
 const version = require(path.join(rootDir, 'package.json')).version;
 
-// Holocron VR is a sibling repository on its own version line, and the website
+// Holocron VR is a sibling repository, and the website
 // links its plugin zip alongside the YodaMan artifacts. It used to be copied in
 // by hand, so when website/downloads was cleared the zip was simply gone and the
 // download card 404'd with nothing to regenerate it. Read the version from the
@@ -27,13 +27,15 @@ try {
 // lie, since the file is fetchable by URL whether or not a card links to it.
 const isWindowsHost = process.platform === 'win32';
 
+// electron-builder writes the desktop packages straight into website/downloads;
+// the extension and Holocron VR are built elsewhere and copied in.
 const artifacts = [
-    { name: `YodaMan-${version}-arm64.dmg`, dir: 'release' },
-    { name: `YodaMan-${version}-arm64-mac.zip`, dir: 'release' },
-    { name: `YodaMan Setup ${version}.exe`, dir: 'release', windowsOnly: true },
-    { name: `YodaMan-${version}-win.zip`, dir: 'release', windowsOnly: true },
-    { name: `YodaMan-${version}.AppImage`, dir: 'release' },
-    { name: `yodaman-${version}.zip`, dir: 'release' },
+    { name: `YodaMan-${version}-arm64.dmg` },
+    { name: `YodaMan-${version}-arm64-mac.zip` },
+    { name: `YodaMan Setup ${version}.exe`, windowsOnly: true },
+    { name: `YodaMan-${version}-win.zip`, windowsOnly: true },
+    { name: `YodaMan-${version}.AppImage` },
+    { name: `yodaman-${version}.zip` },
     { name: `vscode-yodaman-${version}.vsix`, dir: path.join('extensions', 'vscode-yodaman') }
 ];
 
@@ -43,19 +45,20 @@ if (holocronVersion) {
 
 fs.mkdirSync(downloadsDir, { recursive: true });
 
+// Leave only what the site serves: old versions, unpacked apps and builder metadata go.
+const publishable = new Set(artifacts.filter((a) => !a.windowsOnly || isWindowsHost).map((a) => a.name));
 for (const existing of fs.readdirSync(downloadsDir)) {
-    if (/^(YodaMan|yodaman|vscode-yodaman|holocron-vr)/.test(existing)) {
-        fs.rmSync(path.join(downloadsDir, existing), { force: true });
-    }
+    const ours = /^(YodaMan|yodaman|vscode-yodaman|holocron-vr)/.test(existing) && !publishable.has(existing);
+    const leftover = /^((mac|linux|win)(-\w+)?(-unpacked)?|\.icon-\w+|builder-.*\.ya?ml|latest.*\.yml)$|\.blockmap$/.test(existing);
+    if (ours || leftover) fs.rmSync(path.join(downloadsDir, existing), { recursive: true, force: true });
 }
 
 const copied = [];
 
 for (const artifact of artifacts) {
-    const source = artifact.absoluteDir
-        ? path.join(artifact.absoluteDir, artifact.name)
-        : path.join(rootDir, artifact.dir, artifact.name);
     const destination = path.join(downloadsDir, artifact.name);
+    const source = artifact.absoluteDir ? path.join(artifact.absoluteDir, artifact.name)
+        : artifact.dir ? path.join(rootDir, artifact.dir, artifact.name) : destination;
 
     if (artifact.windowsOnly && !isWindowsHost) {
         console.warn(
@@ -70,10 +73,10 @@ for (const artifact of artifacts) {
         continue;
     }
 
-    fs.copyFileSync(source, destination);
+    if (source !== destination) fs.copyFileSync(source, destination);
     copied.push(artifact.name);
     const sizeMb = (fs.statSync(destination).size / 1024 / 1024).toFixed(1);
-    console.log(`Copied ${artifact.name} to website/downloads (${sizeMb} MB)`);
+    console.log(`Ready in website/downloads: ${artifact.name} (${sizeMb} MB)`);
 }
 
 /**

@@ -1,4 +1,4 @@
-jest.mock('../../backend/infrastructure/ContextEngine', () => ({
+jest.mock('../../backend/infrastructure/LocalModel', () => ({
     execute: jest.fn(),
     ask: jest.fn(),
     projectName: jest.fn(async (p) => p)
@@ -22,7 +22,7 @@ jest.mock('../../backend/infrastructure/GraphifyService', () => ({
     readReport: jest.fn(() => '')
 }));
 
-const contextEngine = require('../../backend/infrastructure/ContextEngine');
+const localModel = require('../../backend/infrastructure/LocalModel');
 const toolBox = require('../../backend/infrastructure/ToolBox');
 const logger = require('../../backend/infrastructure/Logger');
 const agentEngine = require('../../backend/core/AgentReasoningEngine');
@@ -44,8 +44,8 @@ describe('AgentReasoningEngine', () => {
         agentEngine.pendingApprovals.clear();
         agentEngine.tasks.clear();
         agentEngine.cancelledTasks.clear();
-        contextEngine.execute.mockReset();
-        contextEngine.ask.mockReset();
+        localModel.execute.mockReset();
+        localModel.ask.mockReset();
         toolBox.getFileContent.mockReset();
         toolBox.callTool.mockReset();
         logger.error.mockReset();
@@ -61,7 +61,7 @@ describe('AgentReasoningEngine', () => {
         });
 
         expect(result).toBeNull();
-        expect(contextEngine.ask).not.toHaveBeenCalled();
+        expect(localModel.ask).not.toHaveBeenCalled();
         expect(events).toEqual([
             { type: 'task_cancelled', taskId: 'task-1', message: 'Task cancelled.' }
         ]);
@@ -69,7 +69,7 @@ describe('AgentReasoningEngine', () => {
 
     test('should include taskId in tool events', async () => {
         const events = [];
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({
                 output: '<tool_call>{"name":"readFile","parameters":{"filePath":"README.md"}}</tool_call>'
             })
@@ -138,7 +138,7 @@ describe('AgentReasoningEngine', () => {
     test('should continue when a write approval is rejected', async () => {
         const events = [];
         toolBox.getFileContent.mockResolvedValueOnce('old');
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({
                 output: '<tool_call>{"name":"writeFile","parameters":{"filePath":"README.md","content":"new"}}</tool_call>'
             })
@@ -167,6 +167,22 @@ describe('AgentReasoningEngine', () => {
         });
     });
 
+    test('clearing the history keeps a task that waits for a decision, and it can still be decided', async () => {
+        toolBox.getFileContent.mockResolvedValueOnce('old');
+        localModel.ask
+            .mockResolvedValueOnce({ output: '<tool_call>{"name":"writeFile","parameters":{"filePath":"README.md","content":"new"}}</tool_call>' })
+            .mockResolvedValueOnce({ output: 'No change made.' });
+        agentEngine.recordTask('finished', { status: 'completed' });
+        const running = agentEngine.executeTask('Update README', 'task-clear');
+        await waitFor(() => agentEngine.pendingApprovals.has('task-clear'));
+
+        agentEngine.clearTasks();
+        expect(agentEngine.tasks.has('finished')).toBe(false);
+        expect(agentEngine.getPendingApprovals().map((a) => a.taskId)).toContain('task-clear');
+        agentEngine.signalApproval('task-clear', false);
+        await running;   // hung for ever before
+    });
+
     test.each(['false', 'true', 1, undefined])('only a real true approves: %p rejects', (decision) => {
         const resolver = jest.fn();
         agentEngine.tasks.set('task-strict', { status: 'awaiting_approval', pendingApproval: {} });
@@ -181,7 +197,7 @@ describe('AgentReasoningEngine', () => {
 
     test('should report malformed tool calls as task errors', async () => {
         const events = [];
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({
                 output: '<tool_call>{"name":"readFile","parameters":</tool_call>'
             })
@@ -203,7 +219,7 @@ describe('AgentReasoningEngine', () => {
 
     test('should write agent tool failures to live logs with task context', async () => {
         const failure = new Error('Agent shell commands are disabled');
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({
                 output: `<tool_call>{"name":"executeCommand","parameters":{"command":"npm test","cwd":"${PROJECT}"}}</tool_call>`
             })
@@ -237,7 +253,7 @@ describe('AgentReasoningEngine', () => {
         // thrown away and the user got nothing to act on. The step limit still
         // holds (exactly two tool calls); what changed is what comes back.
         agentEngine.maxIterations = 2;
-        contextEngine.ask.mockResolvedValue({
+        localModel.ask.mockResolvedValue({
             output: '<tool_call>{"name":"readFile","parameters":{"filePath":"README.md"}}</tool_call>'
         });
         toolBox.callTool.mockResolvedValue({ content: '# YodaMan' });
@@ -247,7 +263,7 @@ describe('AgentReasoningEngine', () => {
         expect(toolBox.callTool).toHaveBeenCalledTimes(2);
         // Two loop steps plus one tools-forbidden synthesis attempt. The model
         // kept calling tools, so the synthesis is rejected and the files are listed.
-        expect(contextEngine.ask).toHaveBeenCalledTimes(3);
+        expect(localModel.ask).toHaveBeenCalledTimes(3);
         expect(result).not.toBe(agentEngine.MAX_STEPS_FALLBACK);
         expect(result).toContain('./README.md');
     });
@@ -259,29 +275,26 @@ describe('AgentReasoningEngine', () => {
     // 1..N-1 and could eventually exceed ARG_MAX. These tests hold that line.
 
     test('scopes retrieval to the workspace instead of every indexed project', async () => {
-        contextEngine.ask.mockResolvedValueOnce({ output: 'Done.' });
+        localModel.ask.mockResolvedValueOnce({ output: 'Done.' });
 
         await agentEngine.executeTask('What does this do?', 'task-scope', undefined, {
             projectId: PROJECT
         });
 
-        expect(contextEngine.ask).toHaveBeenCalledWith(
-            expect.any(String),
-            expect.objectContaining({ project: PROJECT })
-        );
+        expect(localModel.ask).toHaveBeenCalledWith(expect.stringContaining(PROJECT));
     });
 
     test('clips a large tool result instead of re-sending it whole every iteration', async () => {
         agentEngine.maxIterations = 4;
         const huge = 'x'.repeat(200_000);
-        contextEngine.ask.mockResolvedValue({
+        localModel.ask.mockResolvedValue({
             output: '<tool_call>{"name":"readFile","parameters":{"filePath":"big.js"}}</tool_call>'
         });
         toolBox.callTool.mockResolvedValue({ content: huge });
 
         await agentEngine.executeTask('Read the big file', 'task-big');
 
-        const prompts = contextEngine.ask.mock.calls.map(([prompt]) => prompt);
+        const prompts = localModel.ask.mock.calls.map(([prompt]) => prompt);
         // Four steps, then one tools-forbidden synthesis turn when the budget
         // runs out. That last prompt carries the whole transcript, so it is the
         // one most worth holding to the bound below.
@@ -295,10 +308,10 @@ describe('AgentReasoningEngine', () => {
     });
 
     // ctx 1.4.0 can exit non-zero partway through streaming an answer — reliably so
-    // when the model begins emitting a tool call. ContextEngine.ask salvages the
+    // when the model begins emitting a tool call. LocalModel.ask salvages the
     // bytes already written; the loop must not pass that off as a finished answer.
     test('marks a truncated answer as incomplete rather than presenting it as final', async () => {
-        contextEngine.ask.mockResolvedValueOnce({
+        localModel.ask.mockResolvedValueOnce({
             output: "I'll analyze server/networking.py using the impactOf tool",
             partial: true,
             error: 'Error: Failed to connect to Ollama server: Cannot read properties of undefined',
@@ -318,41 +331,41 @@ describe('AgentReasoningEngine', () => {
     // anything. A bare citation list is a non-empty string, so it used to be
     // accepted as the final answer and the user's reply was a list of filenames.
     test('retries when the model returns citations but no answer', async () => {
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({ output: 'Sources:\n[1] client/game_client.py (1.00)\n[2] README.md (0.88)' })
             .mockResolvedValueOnce({ output: 'server/networking.py has 2 dependents and no tests.' });
 
         const result = await agentEngine.executeTask('Is it safe to change?', 'task-empty');
 
-        expect(contextEngine.ask).toHaveBeenCalledTimes(2);
+        expect(localModel.ask).toHaveBeenCalledTimes(2);
         expect(result).toBe('server/networking.py has 2 dependents and no tests.');
         // The retry has to tell the model what went wrong, or it repeats itself.
-        expect(contextEngine.ask.mock.calls[1][0]).toContain('only citations and no answer');
+        expect(localModel.ask.mock.calls[1][0]).toContain('had no answer in it');
     });
 
     test('reports plainly when every attempt returns citations only', async () => {
         agentEngine.maxIterations = 2;
-        contextEngine.ask.mockResolvedValue({ output: 'Sources:\n[1] README.md (1.00)' });
+        localModel.ask.mockResolvedValue({ output: 'Sources:\n[1] README.md (1.00)' });
 
         const result = await agentEngine.executeTask('Anything', 'task-always-empty');
 
-        expect(result).toMatch(/no generated answer/);
+        expect(result).toMatch(/returned no answer on any attempt/);
         expect(result).not.toMatch(/^Sources:/);
     });
 
     test('an answer that merely mentions its sources is not treated as empty', async () => {
-        contextEngine.ask.mockResolvedValueOnce({
+        localModel.ask.mockResolvedValueOnce({
             output: 'It is risky.\n\nSources:\n[1] server/networking.py (1.00)'
         });
 
         const result = await agentEngine.executeTask('Is it risky?', 'task-cited');
 
-        expect(contextEngine.ask).toHaveBeenCalledTimes(1);
+        expect(localModel.ask).toHaveBeenCalledTimes(1);
         expect(result).toContain('It is risky.');
     });
 
     test('does not add an incomplete warning to a clean answer', async () => {
-        contextEngine.ask.mockResolvedValueOnce({ output: 'A complete answer.' });
+        localModel.ask.mockResolvedValueOnce({ output: 'A complete answer.' });
 
         const result = await agentEngine.executeTask('Ask something', 'task-clean');
 
@@ -362,14 +375,14 @@ describe('AgentReasoningEngine', () => {
 
     test('prompt size plateaus instead of growing with every iteration', async () => {
         agentEngine.maxIterations = 10;
-        contextEngine.ask.mockResolvedValue({
+        localModel.ask.mockResolvedValue({
             output: '<tool_call>{"name":"readFile","parameters":{"filePath":"a.js"}}</tool_call>'
         });
         toolBox.callTool.mockResolvedValue({ content: 'z'.repeat(8000) });
 
         await agentEngine.executeTask('Read repeatedly', 'task-plateau');
 
-        const sizes = contextEngine.ask.mock.calls.map(([prompt]) => prompt.length);
+        const sizes = localModel.ask.mock.calls.map(([prompt]) => prompt.length);
         // Once the history budget is reached, compaction holds the prompt steady:
         // the last iterations must cost about the same as each other, not N times
         // the first. Unbounded concatenation would make these strictly increasing.
@@ -381,17 +394,17 @@ describe('AgentReasoningEngine', () => {
 
     test('collapses older steps rather than dropping them silently', async () => {
         agentEngine.maxIterations = 8;
-        contextEngine.ask.mockResolvedValue({
+        localModel.ask.mockResolvedValue({
             output: '<tool_call>{"name":"readFile","parameters":{"filePath":"a.js"}}</tool_call>'
         });
         toolBox.callTool.mockResolvedValue({ content: 'y'.repeat(9000) });
 
         await agentEngine.executeTask('Keep reading', 'task-collapse');
 
-        const last = contextEngine.ask.mock.calls.at(-1)[0];
+        const last = localModel.ask.mock.calls.at(-1)[0];
         expect(last).toContain('Earlier steps in this task');
         // The digest keeps the fact that the tool ran, so the model does not repeat it.
-        expect(last).toMatch(/readFile → ok/);
+        expect(last).toMatch(/readFile\(a\.js\) → ok/);
         // And the original task survives every round of compaction.
         expect(last).toContain('User Task: Keep reading');
     });
@@ -429,7 +442,8 @@ describe('approval gate details', () => {
     });
 
     test('executeCommand without cwd runs in the active workspace, shown to the reviewer first', async () => {
-        contextEngine.ask
+        jest.spyOn(agentEngine, 'refreshTouchedWorkspaces').mockImplementation(() => {});
+        localModel.ask
             .mockResolvedValueOnce({ output: '<tool_call>{"name":"executeCommand","parameters":{"command":"npm test"}}</tool_call>' })
             .mockResolvedValueOnce({ output: 'Done.' });
         toolBox.callTool.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
@@ -462,4 +476,161 @@ describe('tasks reloaded after a restart', () => {
         expect(engine.tasks.get('looping')).toMatchObject({ status: 'cancelled' });
         expect(engine.tasks.get('done')).toEqual(stored[2]);
     });
+
+    test('gives the model what the search pipeline found for the task', async () => {
+        const pipeline = require('../../backend/core/SearchPipeline');
+        const search = jest.spyOn(pipeline, 'search').mockResolvedValue({
+            results: [{ filePath: 'backend/infrastructure/PairingService.js', lineStart: 12, content: 'expiresAt: now + DAY', specFlag: { covered: true, specs: ['http-server-and-access'] } }]
+        });
+        localModel.ask.mockResolvedValueOnce({ output: 'After a day.' });
+        try {
+            await agentEngine.executeTask('How do pairing tokens expire?', 'task-retrieve', undefined, { projectId: PROJECT });
+            // The task is the query, not the prompt with the tool instructions.
+            expect(search).toHaveBeenCalledWith({ query: 'How do pairing tokens expire?', project: PROJECT, top: 6 });
+            const [prompt] = localModel.ask.mock.calls.at(-1);
+            expect(prompt).toContain('--- backend/infrastructure/PairingService.js:12 (specs: http-server-and-access)\nexpiresAt: now + DAY');
+        } finally {
+            search.mockRestore();
+        }
+    });
+
+    test('points tool calls at the active workspace, not the runtime folder', () => {
+        const call = (name, parameters) => agentEngine.prepareCall({ name, parameters }, '/ws').parameters;
+        expect(call('readFile', { filePath: 'package.json' })).toEqual({ filePath: '/ws/package.json' });
+        expect(call('writeFile', { filePath: '/ws/a.js', content: '' })).toEqual({ filePath: '/ws/a.js', content: '' });
+        expect(call('searchCode', { query: 'q' })).toEqual({ query: 'q', project: '/ws' });
+        expect(call('impactOf', { file: 'a.js', project: 'core' })).toEqual({ file: 'a.js', project: '/ws' });
+        expect(call('searchCode', { query: 'q', project: '/other' })).toEqual({ query: 'q', project: '/other' });
+        expect(call('listFiles', undefined)).toEqual({ directoryPath: '/ws' });
+        expect(call('executeCommand', { command: 'ls', cwd: 'src' })).toEqual({ command: 'ls', cwd: '/ws/src' });
+    });
+
+    test('every built-in that takes a project gets the active one', () => {
+        const { TOOL_SCHEMA } = jest.requireActual('../../backend/infrastructure/ToolBox').constructor;
+        const takesProject = TOOL_SCHEMA.filter(([, parameters]) => parameters.project).map(([name]) => name);
+        expect(takesProject.length).toBeGreaterThan(5);
+        for (const name of takesProject) {
+            expect([name, agentEngine.prepareCall({ name, parameters: {} }, '/ws').parameters.project]).toEqual([name, '/ws']);
+        }
+    });
+
+    test.each(['applyPatch', 'executeCommand', 'writeFile'])('an approved %s refreshes the workspace once', async (name) => {
+        const refresh = jest.spyOn(agentEngine, 'refreshTouchedWorkspaces').mockImplementation(() => {});
+        toolBox.getFileContent.mockResolvedValueOnce('old');
+        toolBox.callTool.mockResolvedValueOnce({ message: 'ok' });
+        localModel.ask
+            .mockResolvedValueOnce({ output: `TOOL_CALL {"name":"${name}","parameters":{"filePath":"a.js","command":"ls"}}` })
+            .mockResolvedValueOnce({ output: 'Done.' });
+        try {
+            const run = agentEngine.executeTask('change it', `task-refresh-${name}`, undefined, { projectId: PROJECT });
+            await waitFor(() => agentEngine.pendingApprovals.has(`task-refresh-${name}`));
+            agentEngine.signalApproval(`task-refresh-${name}`, true);
+            await run;
+            expect([...refresh.mock.calls.at(-1)[0]]).toEqual([PROJECT]);
+        } finally {
+            refresh.mockRestore();
+        }
+    });
+
+    test('the approval preview is exactly what the patch writes, dollar signs included', async () => {
+        const newText = 's.replace(/x/, "$& and $$ cost")';
+        toolBox.getFileContent.mockResolvedValueOnce('const a = OLD;');
+        localModel.ask
+            .mockResolvedValueOnce({ output: `TOOL_CALL ${JSON.stringify({ name: 'applyPatch', parameters: { filePath: 'a.js', oldText: 'OLD', newText } })}` })
+            .mockResolvedValueOnce({ output: 'Ok.' });
+        const run = agentEngine.executeTask('patch it', 'task-dollar');
+        await waitFor(() => agentEngine.pendingApprovals.has('task-dollar'));
+        expect(agentEngine.tasks.get('task-dollar').pendingApproval.params.newContent).toBe(`const a = ${newText};`);
+        agentEngine.signalApproval('task-dollar', false);
+        await run;
+    });
+
+    test('an identical call that failed is not made again', async () => {
+        const call = 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"/ws/gone.js"}}';
+        toolBox.callTool.mockClear();
+        toolBox.callTool.mockRejectedValueOnce(new Error('File not found: gone.js'));
+        localModel.ask.mockResolvedValueOnce({ output: call }).mockResolvedValueOnce({ output: call }).mockResolvedValueOnce({ output: 'It is gone.' });
+        expect(await agentEngine.executeTask('read it', 'task-repeat')).toBe('It is gone.');
+        expect(toolBox.callTool).toHaveBeenCalledTimes(1);
+        expect(localModel.ask.mock.calls.at(-1)[0]).toContain('You already made this exact readFile call and it did not work: File not found: gone.js');
+    });
+
+    test('a rejected change is not put to the user a second time', async () => {
+        const call = 'TOOL_CALL {"name":"executeCommand","parameters":{"command":"rm x"}}';
+        localModel.ask.mockResolvedValueOnce({ output: call }).mockResolvedValueOnce({ output: call }).mockResolvedValueOnce({ output: 'Not done.' });
+        const asked = [];
+        const run = agentEngine.executeTask('tidy', 'task-nag', (event) => { if (event.type === 'awaiting_approval') asked.push(event); });
+        await waitFor(() => agentEngine.pendingApprovals.has('task-nag'));
+        agentEngine.signalApproval('task-nag', false);
+        expect(await run).toBe('Not done.');
+        expect(asked).toHaveLength(1);
+    });
+});
+
+describe('a task record is right however the task ends', () => {
+    const build = require('../../backend/infrastructure/GraphifyService');
+    const call = (name, parameters) => ({ output: `TOOL_CALL ${JSON.stringify({ name, parameters })}` });
+    let refresh;
+    beforeEach(() => {
+        agentEngine.tasks.clear(); agentEngine.cancelledTasks.clear(); agentEngine.pendingApprovals.clear();
+        localModel.ask.mockReset(); toolBox.callTool.mockReset();
+        refresh = jest.spyOn(agentEngine, 'refreshTouchedWorkspaces').mockImplementation(() => {});
+    });
+    afterEach(() => refresh.mockRestore());
+
+    test('a model that throws leaves the task as an error, not running for ever', async () => {
+        expect(build).toBeTruthy();
+        localModel.ask.mockRejectedValue(new Error('ollama gone'));
+        await expect(agentEngine.executeTask('explain', 'e1', null, {})).rejects.toThrow('ollama gone');
+        expect(agentEngine.tasks.get('e1')).toMatchObject({ status: 'error', error: 'ollama gone' });
+    });
+
+    test('a write approved before a cancel still refreshes the workspace', async () => {
+        toolBox.callTool.mockImplementation(async () => { agentEngine.cancelTask('c1'); return { message: 'ok' }; });
+        localModel.ask.mockResolvedValue(call('writeFile', { filePath: 'a.js', content: 'x' }));
+        const run = agentEngine.executeTask('write it', 'c1', (e) => { if (e.type === 'awaiting_approval') setTimeout(() => agentEngine.signalApproval('c1', true)); }, { projectId: PROJECT });
+        expect(await run).toBeNull();
+        expect([...refresh.mock.calls.at(-1)[0]]).toEqual([PROJECT]);
+        expect(agentEngine.tasks.get('c1').status).toBe('cancelled');
+    });
+
+    test('a failed read is not made again inside a batch', async () => {
+        const bad = `TOOL_CALL {"name":"readFile","parameters":{"filePath":"/x/gone.js"}}`;
+        const batch = { output: `${bad}\nTOOL_CALL {"name":"readFile","parameters":{"filePath":"/x/ok.js"}}` };
+        toolBox.callTool.mockImplementation(async (_n, { filePath }) => { if (filePath.includes('gone')) throw new Error('File not found'); return { content: 'x' }; });
+        localModel.ask.mockResolvedValueOnce(batch).mockResolvedValueOnce(batch).mockResolvedValueOnce({ output: 'The file is gone, so nothing to explain.' });
+        await agentEngine.executeTask('explain', 'b1', null, {});
+        expect(toolBox.callTool.mock.calls.filter(([, p]) => p.filePath.includes('gone'))).toHaveLength(1);
+    });
+
+    test('a step that failed does not make a running task look finished', async () => {
+        let during;
+        toolBox.callTool.mockRejectedValue(new Error('nope'));
+        localModel.ask.mockResolvedValueOnce(call('readFile', { filePath: '/x/a.js' }))
+            .mockImplementationOnce(async () => { during = agentEngine.tasks.get('s1').status; return { output: 'It could not be read, sorry.' }; });
+        await agentEngine.executeTask('explain', 's1', null, {});
+        expect(during).toBe('running');
+    });
+
+    test('cancelling a finished task leaves its record alone', () => {
+        agentEngine.recordTask('f1', { status: 'completed' });
+        agentEngine.cancelTask('f1');
+        expect(agentEngine.tasks.get('f1').status).toBe('completed');
+    });
+
+    test('over 50 tasks, the oldest finished one goes and a waiting one stays', () => {
+        agentEngine.recordTask('waiting', { status: 'awaiting_approval' });
+        for (let i = 0; i < 60; i++) agentEngine.recordTask(`done-${i}`, { status: 'completed' });
+        expect(agentEngine.tasks.size).toBe(50);
+        expect(agentEngine.tasks.has('waiting')).toBe(true);
+    });
+});
+
+test.each([
+    ['one closing brace short', 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"a"}'],
+    ['in a json fence', '<tool_call>```json\n{"name":"readFile","parameters":{"filePath":"a"}}\n```</tool_call>'],
+    ['a fence after TOOL_CALL', 'TOOL_CALL ```json\n{"name":"readFile","parameters":{"filePath":"a"}}\n```']
+])('a tool call %s is repaired', (_name, text) => {
+    expect(agentEngine.constructor.extractToolCalls?.(text) ?? agentEngine.extractToolCalls(text))
+        .toMatchObject({ malformed: [], calls: [{ call: { name: 'readFile', parameters: { filePath: 'a' } } }] });
 });

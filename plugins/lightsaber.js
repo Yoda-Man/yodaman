@@ -22,6 +22,7 @@
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
+const execFileAsync = require('util').promisify(execFile);
 const graphFacts = require('../backend/infrastructure/GraphFacts');
 const { isTestFile: isTestPath } = require('../backend/infrastructure/ImpactAnalyzer');
 
@@ -66,8 +67,10 @@ function healthScore(fd) {
  * on one unreadable folder, and both still printed what they found.
  */
 function outputLines(command, args, limit) {
-  return new Promise((resolve) => {
-    execFile(command, args, { maxBuffer: 64 * 1024 * 1024 }, (_err, stdout = '') => {
+  return new Promise((resolve, reject) => {
+    execFile(command, args, { maxBuffer: 64 * 1024 * 1024 }, (err, stdout = '') => {
+      // Zero findings from a tool that never ran would read as a clean result.
+      if (err?.code === 'ENOENT') return reject(new Error(`"${command}" is needed for this and is not installed.`));
       resolve(String(stdout).split('\n').filter(Boolean).slice(0, limit));
     });
   });
@@ -91,7 +94,8 @@ function grepTodos(workspacePath) {
  */
 async function countTodosByFile(workspacePath) {
   const counts = {};
-  for (const line of await grepTodos(workspacePath)) {
+  // Without grep the score only loses its TODO part; find-todos itself says why.
+  for (const line of await grepTodos(workspacePath).catch(() => [])) {
     const absolute = line.split(':')[0];
     const relative = path.relative(workspacePath, absolute).split(path.sep).join('/');
     if (relative) counts[relative] = (counts[relative] || 0) + 1;
@@ -217,8 +221,12 @@ module.exports = {
     const since = Date.now() - days * 24 * 60 * 60 * 1000;
     const inWindow = (commit) => !commit.date || Date.parse(commit.date) >= since;
     // Only the git actions need it: find-todos and test-coverage work without git.
-    const requireGit = () => {
+    const requireGit = async () => {
       if (!gitService) throw new Error('Cannot load gitService from yodaman. Ensure yodaman/backend/services/gitService.js is accessible.');
+      // Empty results read as "no hotspots", and sent the agent looking for a reason.
+      await execFileAsync('git', ['-C', workspacePath, 'rev-parse', '--git-dir']).catch((err) => {
+        throw new Error(`${workspacePath} is not a Git repository, so there is no history to analyze. Choose a workspace that is one, or use the find-todos or test-coverage action.`, { cause: err });
+      });
     };
 
     const codeExts = ['.js','.ts','.jsx','.tsx','.py','.java','.go','.rs','.dart','.swift'];
@@ -231,7 +239,7 @@ module.exports = {
 
     // --- analyze ---
     if (action === 'analyze' || action === 'find-hotspots' || action === 'report') {
-      requireGit();
+      await requireGit();
       const heatmap = await gitService.getHeatmapData(workspacePath, days).catch(() => []);
       const filtered = heatmap.filter(e => includeFile(e.filePath));
       const maxC = Math.max(...filtered.map(v => v.changeCount), 1);
@@ -341,7 +349,7 @@ module.exports = {
 
     // --- coupling ---
     if (action === 'coupling') {
-      requireGit();
+      await requireGit();
       return couplingFor(workspacePath, { commitLimit, inWindow, includeFile });
     }
 

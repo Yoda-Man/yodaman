@@ -48,13 +48,14 @@ const USER_OWNED_DIRS = ['openspec'];
 /**
  * State files the runtime keeps in the user's data folder beside config.json
  * and yodaman.db (backend/infrastructure/DataPaths.js `dataFile`): chat
- * sessions, the disabled-plugins list, and the JSON fallbacks for the audit log and task history used when
+ * sessions, the disabled-plugins list, the plugins the user added, and the JSON fallbacks for the audit log and task history used when
  * SQLite is unavailable. Upgrades and `npm uninstall` keep them, so
  * `yodaman uninstall` names each one.
  */
 const DATA_FOLDER_STATE = [
     'sessions.json',
     'plugins.json',
+    'plugins',
     'audit-log.json',
     'audit-log.jsonl',
     'task-history.json',

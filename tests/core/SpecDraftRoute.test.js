@@ -3,7 +3,7 @@
  * read-only; every write (openspec init, then one spec per capability) must
  * stop at the approval gate, and a rejected one must never reach disk.
  */
-jest.mock('../../backend/infrastructure/ContextEngine', () => ({ ask: jest.fn(), execute: jest.fn(), projectName: jest.fn() }));
+jest.mock('../../backend/infrastructure/LocalModel', () => ({ ask: jest.fn(), execute: jest.fn(), projectName: jest.fn() }));
 jest.mock('../../backend/infrastructure/ToolBox', () => ({
     getFileContent: jest.fn(async () => ''),
     callTool: jest.fn(),
@@ -18,7 +18,7 @@ jest.mock('../../backend/infrastructure/DependencyChecker', () => ({ detectCtxMo
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const contextEngine = require('../../backend/infrastructure/ContextEngine');
+const localModel = require('../../backend/infrastructure/LocalModel');
 const toolBox = require('../../backend/infrastructure/ToolBox');
 const agentEngine = require('../../backend/core/AgentReasoningEngine');
 const { resolveDirectSpecDraft } = agentEngine;
@@ -60,7 +60,7 @@ describe('Draft baseline specs task', () => {
         agentEngine.tasks.clear();
         agentEngine.cancelledTasks.clear();
         toolBox.callTool.mockReset();
-        contextEngine.ask.mockReset();
+        localModel.ask.mockReset();
     });
 
     test('initializes and writes only what the user approves', async () => {
@@ -87,7 +87,7 @@ describe('Draft baseline specs task', () => {
         expect(toolBox.callTool).toHaveBeenLastCalledWith('writeFile', { filePath: draft('src-ui').filePath, content: '# src-ui Specification\n' });
         expect(answer).toContain('Wrote 1 draft spec(s)');
         expect(answer).toContain('openspec/specs/backend-core/spec.md: rejected, not written');
-        expect(contextEngine.ask).not.toHaveBeenCalled();
+        expect(localModel.ask).not.toHaveBeenCalled();
     });
 
     test('writes nothing when initialization is rejected', async () => {
@@ -115,7 +115,7 @@ describe('Draft baseline specs task', () => {
     });
 
     test('is not routed without a workspace', async () => {
-        contextEngine.ask.mockResolvedValue({ output: 'Pick a workspace first.' });
+        localModel.ask.mockResolvedValue({ output: 'Pick a workspace first.' });
         await agentEngine.executeTask('Draft baseline specs', 'sd-4', undefined, {});
         expect(calledTools()).not.toContain('specDraft');
     });

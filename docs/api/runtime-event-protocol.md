@@ -40,7 +40,7 @@ Emitted immediately after the runtime accepts a task.
 
 ### `tool_start`
 
-Emitted before a tool runs. Calls the runtime routes itself, without the model choosing a tool, also carry `"routed": "direct"`.
+Emitted before a tool runs, and after its approval when it needs one. Calls the runtime routes itself, without the model choosing a tool, also carry `"routed": "direct"`. A plain search routed this way has the tool name `search`.
 
 ```json
 {
@@ -55,7 +55,7 @@ Emitted before a tool runs. Calls the runtime routes itself, without the model c
 
 ### `tool_end`
 
-Emitted after a tool completes. A rejected approval produces a `tool_end` whose `result` is `{ "error": "User rejected this change." }`, and the task continues.
+Emitted after a tool completes. When the agent runs several read-only tools together, one that fails has `{ "error": "..." }` as its `result`. A rejected approval produces a `tool_end` whose `result` is `{ "error": "User rejected this change." }`, and the task continues.
 
 ```json
 {
@@ -130,7 +130,7 @@ Emitted when a task is cancelled. The stream then ends without a `final_answer`.
 
 ### `error`
 
-Emitted when a task fails.
+Emitted when a task fails, and also when one tool call fails or cannot be parsed. In the second case the task goes on, and more events and a `final_answer` follow. After a failure that ends the task, the stream closes without a `final_answer`.
 
 ```json
 {
@@ -142,7 +142,7 @@ Emitted when a task fails.
 
 ### `upload_error` and `response_truncated`
 
-`upload_error` (`taskId`, `fileId`, `message`) is sent before `task_started` when a `fileIds` entry cannot be attached; the task still runs without that file. `response_truncated` (`taskId`, `iteration`, `message`) is sent when Context Expert exited mid-answer and the answer was salvaged but is incomplete.
+`upload_error` (`taskId`, `fileId`, `message`) is sent before `task_started` when a `fileIds` entry cannot be attached; the task still runs without that file. `response_truncated` (`taskId`, `iteration`, `message`) is sent when the local model stopped before finishing a reply. What it wrote is kept, and `message` says why it stopped.
 
 ## Cancellation
 
@@ -170,11 +170,13 @@ External clients can inspect recent persisted agent state with:
 GET /api/agent/tasks
 ```
 
-Specific persisted task event histories are available with:
+The recorded events of one task, each with a `timestamp`, are available with:
 
 ```http
 GET /api/agent/tasks/:taskId/events
 ```
+
+`task_started` and `upload_error` are sent on the stream only and are not recorded.
 
 Mobile and secondary clients can inspect pending approvals with:
 

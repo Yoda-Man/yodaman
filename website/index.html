@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>YodaMan | Local-first workspace intelligence for developers</title>
   <meta name="description"
-    content="YodaMan blends three mandatory tools (Context Expert for meaning, Graphify for structure, OpenSpec for intent) into every search, agent turn, and plan. Local-first, with a real-time Stardust dashboard, blast-radius approvals, and desktop, VS Code, and mobile clients." />
-  <link rel="icon" href="./assets/favicon.png" />
+    content="YodaMan combines three tools (Context Expert for meaning, Graphify for structure, OpenSpec for intent) in search, agent tasks, and plans. Local-first, with the Stardust dashboard, blast-radius approvals, and desktop, VS Code, and mobile clients." />
+  <link rel="icon" href="./assets/logo.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 
@@ -32,16 +32,14 @@
 
   <main id="top">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-media hero-slider" aria-label="Holocron VR plugin preview">
+      <div class="hero-media hero-slider" aria-label="Holocron VR illustrations">
         <img src="./assets/holocron-slider/hero-constellation.png" alt="Holocron VR code constellation" data-title="Architecture at a glance" data-caption="Vivid clusters separate related modules while high-connectivity nodes surface as bright architectural hubs." />
         <img src="./assets/holocron-slider/desktop-3d.png" alt="Holocron VR desktop 3D viewport" data-title="Explore without a headset" data-caption="Orbit, zoom, inspect, and follow relationships in the full desktop constellation." />
         <img src="./assets/holocron-slider/vr-mode.png" alt="Holocron VR headset view" data-title="Step inside your codebase" data-caption="WebXR places the same local Graphify map around you with spatial navigation and controller selection." />
-        <img src="./assets/holocron-slider/info-panel.png" alt="Holocron VR selected node info panel" data-title="Useful node context" data-caption="Select a node to see its kind, source location, architecture cluster, and relationship count." />
-        <img src="./assets/holocron-slider/settings-drawer.png" alt="Holocron VR settings drawer" data-title="Tune the experience" data-caption="Adjust detail thresholds, filters, voice controls, and rendering limits for your machine." />
-        <img src="./assets/holocron-slider/node-detail.png" alt="Holocron VR node detail close-up" data-title="Follow real code relationships" data-caption="Color-coded files and symbols make dependencies and neighboring technologies easy to distinguish." />
-        <img src="./assets/holocron-slider/voice-command.png" alt="Holocron VR voice command feedback" data-title="Navigate naturally" data-caption="Use local voice commands to find files, isolate tests, restore the full graph, or fly to a symbol." />
-        <img src="./assets/holocron-slider/filtering.png" alt="Holocron VR filtered constellation view" data-title="Reduce graph noise" data-caption="Hide tests, generated files, and third-party code to focus on the architecture that matters." />
-        <img src="./assets/holocron-slider/performance-hud.png" alt="Holocron VR performance HUD" data-title="Built for large graphs" data-caption="Instanced rendering and distance-based detail keep dense local knowledge graphs responsive." />
+        <img src="./assets/holocron-slider/info-panel.png" alt="Holocron VR selected node info panel" data-title="Useful node context" data-caption="Select a node to see its file, language, cluster, links, recent changes, and a code preview." />
+        <img src="./assets/holocron-slider/node-detail.png" alt="Holocron VR node detail close-up" data-title="Follow real code relationships" data-caption="Colours group files and symbols by cluster, and lines show how they depend on each other." />
+        <img src="./assets/holocron-slider/voice-command.png" alt="Holocron VR voice command feedback" data-title="Navigate naturally" data-caption="Say a file or symbol name to fly to it, or replay the Git history by voice." />
+        <img src="./assets/holocron-slider/filtering.png" alt="Holocron VR filtered constellation view" data-title="Reduce graph noise" data-caption="Hide tests, docs, and third-party code, or show only recent changes or chosen languages." />
         <div class="slider-caption">
           <strong>Architecture at a glance</strong>
           <span>Vivid clusters separate related modules while high-connectivity nodes surface as bright architectural hubs.</span>
@@ -52,7 +50,7 @@
         <p class="eyebrow">Local-first developer intelligence</p>
         <h1 id="hero-title">YodaMan</h1>
         <p class="hero-copy">
-          Local-first workspace intelligence for developers. Context Expert (semantic search), Graphify (structure), and OpenSpec (architectural intent) form a single pillar: every search, every agent turn, and every plan draws on all three at once. None is optional, none runs alone.
+          Local-first workspace intelligence for developers. Context Expert (semantic search), Graphify (structure), and OpenSpec (architectural intent) work together: search results, agent tasks, and plans draw on all three.
         </p>
         <div class="hero-actions">
           <a class="button primary" href="#install">Get started</a>
@@ -64,7 +62,7 @@
     <section class="proof-strip" aria-label="Core capabilities">
       <div>
         <strong>Three tools, one answer</strong>
-        <span>Context Expert + Graphify + OpenSpec compose into every search result, agent decision, and plan</span>
+        <span>Context Expert, Graphify, and OpenSpec feed search, agent tasks, and plans</span>
       </div>
       <div>
         <strong>One brain for every repo</strong>
@@ -73,17 +71,17 @@
       </div>
       <div>
         <strong>Autonomy with approval</strong>
-        <span>Agents can plan and edit code, but every write stops for a diff that shows its blast radius: what
-          depends on the file and whether a test covers it</span>
+        <span>The agent can plan and edit code, but every action that changes something waits for you. File edits show
+          a diff, what depends on the file, and whether a test covers it</span>
       </div>
     </section>
 
     <section id="pillar" class="section pillars-section">
       <div class="section-heading">
         <p class="eyebrow">The three-tool pillar</p>
-        <h2>Three mandatory tools, blended into every answer</h2>
-        <p>No silos, no optional features. This is the architecture. Each tool answers a different question, and
-          YodaMan never consults one without the others.</p>
+        <h2>Three required tools, working together</h2>
+        <p>Each tool answers a different question. YodaMan combines them. If one is missing, YodaMan still starts and
+          tells you what is affected.</p>
       </div>
       <div class="pillar-grid triad">
         <article>
@@ -103,7 +101,7 @@
       </div>
       <div class="section-heading">
         <p>Search ranks by all three: semantic &times; 0.50 + proximity &times; 0.20 + centrality &times; 0.15 +
-          specCoverage &times; 0.15. The agent gets a Stardust Brief every turn with graph state, spec awareness, and
+          specCoverage &times; 0.15. Each agent task starts with a Stardust Brief: graph state, spec awareness, and
           per-file impact. Planning follows Propose &rarr; Validate &rarr; Archive with drift checking.</p>
       </div>
     </section>
@@ -111,13 +109,13 @@
     <section id="composition" class="section pillars-section">
       <div class="section-heading">
         <p class="eyebrow">Stardust</p>
-        <h2>Real-time Stardust dashboard + cross-tool composition</h2>
-        <p>Context Expert, Graphify, and OpenSpec are all required, so YodaMan connects them. Each tool's output feeds the next instead of stopping at its own tab. The Stardust dashboard makes that connection visible across eight tabs (Board, Drift, Compose, Trust, Trace, Diagnostics, Commands, and Impact), with a live change board, spec diffs, and a WebSocket activity feed.</p>
+        <h2>One dashboard for all three tools</h2>
+        <p>Stardust shows what the three tools know about a workspace, in eight tabs (Board, Drift, Compose, Trust, Trace, Diagnostics, Commands, and Impact). The Board updates live as <code>openspec/</code> changes.</p>
       </div>
       <div class="pillar-grid">
         <article>
           <h3>Live change board + spec diff</h3>
-          <p>The Board tab is now a real-time OpenSpec dashboard. A card-based change board shows every active change with task progress, validation health, and live timestamps. Click any card to open a side-by-side spec diff with operation-grouped deltas (ADDED/MODIFIED/REMOVED/RENAMED) and a one-click validate/archive workflow.</p>
+          <p>The Board tab shows every active OpenSpec change as a card with task progress and validation status, beside a live activity feed. Click a card for a side-by-side spec diff grouped by ADDED, MODIFIED, REMOVED and RENAMED, with Validate and Archive buttons.</p>
         </article>
         <article>
           <h3>Drift detection</h3>
@@ -125,15 +123,15 @@
         </article>
         <article>
           <h3>File-centric cross-reference</h3>
-          <p>The Compose tab answers: "what does every tool know about this file?" Enter any repo path to see which OpenSpec specs describe it, its Graphify structural position (dependents, centrality, blast radius, test coverage), and how Context Expert ranks it. Three columns, one file, no guesswork.</p>
+          <p>The Compose tab answers: "what does every tool know about this file?" Enter any repo path to see which OpenSpec specs describe it, its Graphify structural position (dependents, centrality, blast radius, test coverage), and the files Context Expert finds closest in meaning.</p>
         </article>
         <article>
-          <h3>Trust that updates itself</h3>
-          <p>The Trust tab shows per-tool health (Context Expert index freshness, Graphify graph state, OpenSpec CLI status) plus the overall WorkspaceReadiness verdict. A live activity feed tracks every file change in openspec/ pushed over WebSocket. Post-write reindex and regraph keep answers honest.</p>
+          <h3>Trust</h3>
+          <p>The Trust tab shows per-tool health (Context Expert index, Graphify graph, OpenSpec), the overall readiness verdict, drift counts, and runtime checks. After an approved change, YodaMan refreshes the index and the graph.</p>
         </article>
         <article>
           <h3>Search that explains itself</h3>
-          <p>The Trace tab shows WHY each result ranked where it did. Every file gets four scores: semantic relevance from Context Expert, graph proximity to your active file, structural centrality from Graphify, and spec coverage from OpenSpec. The blend (0.50 + 0.20 + 0.15 + 0.15) is visible per result with colour-coded bars.</p>
+          <p>The Trace tab shows why each result ranked where it did. Every file gets four scores: semantic relevance from Context Expert, graph proximity to your active file, structural centrality from Graphify, and spec coverage from OpenSpec. The blend (0.50 + 0.20 + 0.15 + 0.15) is visible per result with colour-coded bars.</p>
         </article>
         <article>
           <h3>OpenSpec diagnostics</h3>
@@ -145,7 +143,7 @@
         </article>
         <article>
           <h3>Impact Analysis</h3>
-          <p>Map the blast radius of any file change before you approve it. Set configurable hop depth (1–4), inspect affected dependents in a dual-panel Graphify graph + OpenSpec breakdown, review the risk verdict, and check per-file test coverage detail so you never merge blind.</p>
+          <p>See what a change to a file could affect. Choose a depth of 1 to 4 hops, then read the risk verdict and four columns: dependents from Graphify, specs from OpenSpec, test coverage, and related files from Context Expert.</p>
         </article>
       </div>
     </section>
@@ -165,13 +163,13 @@
         <article>
           <div class="icon">▣</div>
           <h3>Desktop control center</h3>
-          <p>Manage projects, plugins, sessions, indexing, model settings, approvals, and runtime health from a packaged
+          <p>Manage projects, plugins, sessions, indexing, approvals, and runtime health from a packaged
             desktop app.</p>
         </article>
         <article>
           <div class="icon">▤</div>
           <h3>Mobile companion</h3>
-          <p>Pair with the machine running YodaMan, check status, search code, ask questions, and approve pending file
+          <p>Pair with the machine running YodaMan, check status, search code, ask questions, and approve or reject pending
             changes.</p>
         </article>
         <article>
@@ -185,12 +183,13 @@
 
     <section id="holocron-vr" class="vr-plugin-section">
       <div class="vr-plugin-copy">
-        <p class="eyebrow">Installable plugin</p>
+        <p class="eyebrow">Bundled plugin</p>
         <h2>Holocron VR turns your codebase into a 3D constellation</h2>
         <p>
           Holocron VR is a YodaMan plugin that transforms local Graphify knowledge graphs into an explorable Three.js
           and WebXR scene. Files become glowing nodes, dependencies become spatial paths, and architecture becomes
-          something you can inspect with desktop controls, voice commands, or a Meta Quest headset.
+          something you can inspect with desktop controls, voice commands, or a WebXR headset. The pictures on this page
+          are illustrations, not screenshots.
         </p>
         <div class="vr-benefits">
           <div>
@@ -200,8 +199,8 @@
           </div>
           <div>
             <strong>Stay local-first</strong>
-            <span>The plugin reads YodaMan and Graphify data from your local runtime. No code, audio, or metadata needs
-              to leave your machine.</span>
+            <span>The plugin reads YodaMan and Graphify data from your local runtime. Your code stays on
+              your machine. Voice uses your browser's speech recognition, which may process audio online.</span>
           </div>
           <div>
             <strong>Bridge VR and agent work</strong>
@@ -210,11 +209,11 @@
           </div>
         </div>
         <div class="hero-actions">
-          <a class="button primary" href="#install-holocron">Install Holocron VR</a>
+          <a class="button primary" href="#install-holocron">Open Holocron VR</a>
         </div>
       </div>
       <figure class="vr-plugin-media">
-        <img src="./assets/holocron-vr-constellation.png" alt="Holocron VR 3D code constellation screenshot" />
+        <img src="./assets/holocron-slider/hero-constellation.png" alt="Holocron VR 3D code constellation illustration" />
       </figure>
     </section>
 
@@ -223,14 +222,14 @@
         <p class="eyebrow">Agent workflows</p>
         <h2>Give the agent useful power, then keep the keys in your hand</h2>
         <p>
-          YodaMan can search, read, patch, write, list files, and execute commands inside allowed workspaces. Risky
-          actions are visible through streamed events, approval prompts, and an audit log.
+          The agent can search, read, patch, and write files inside your workspaces. Commands are off until you allow
+          them in Settings. You see each step as it happens, and an audit log keeps the record.
         </p>
       </div>
       <div class="workflow">
         <div><span>1</span> Ask about a workspace or assign a coding task</div>
-        <div><span>2</span> Agent searches context and calls approved tools</div>
-        <div><span>3</span> Proposed file changes wait for human review</div>
+        <div><span>2</span> Agent searches your code and calls its tools</div>
+        <div><span>3</span> Anything that changes something waits for your decision</div>
         <div><span>4</span> Desktop, VS Code, or mobile can approve/reject</div>
       </div>
     </section>
@@ -247,11 +246,11 @@
         </div>
         <div>
           <h3>Command policy</h3>
-          <p>High-risk shell patterns are blocked by policy. Every file write pauses for a structured approval showing the diff, the files that depend on it, and whether any test covers the change.</p>
+          <p>Agent commands are off by default. When you allow them, only commands on an allowlist run, without a shell, and each one still waits for your approval.</p>
         </div>
         <div>
           <h3>Pairing tokens</h3>
-          <p>Mobile clients can pair through a temporary token and deep link to the machine running YodaMan.</p>
+          <p>A phone pairs with a token that lasts 24 hours. Without one, other devices are refused by default.</p>
         </div>
         <div>
           <h3>Audit logs</h3>
@@ -268,7 +267,9 @@
       <div class="install-panels">
         <article>
           <h3>1. Prerequisites</h3>
-          <pre><code># Required: Context Expert (workspace indexing &amp; search)
+          <pre style="white-space: pre-wrap; overflow-wrap: anywhere"><code># Required: Node.js 24 or newer (https://nodejs.org) and Python 3.10 or newer
+
+# Required: Context Expert (workspace indexing &amp; search)
 npm install -g yodaman-ctx --allow-scripts=better-sqlite3,protobufjs,sharp,tree-sitter,tree-sitter-javascript,tree-sitter-python,tree-sitter-typescript,tree-sitter-go,tree-sitter-rust,tree-sitter-java,tree-sitter-c-sharp,tree-sitter-c,tree-sitter-cpp,tree-sitter-php,tree-sitter-ruby,tree-sitter-powershell,onnxruntime-node
 
 # Required: OpenSpec (spec-driven development)
@@ -281,7 +282,10 @@ python3 -m pip install --user --break-system-packages graphifyy
 # Download from https://ollama.com
 brew install ollama    # macOS
 # or: curl -fsSL https://ollama.com/install.sh | sh  # Linux
-# or: winget install Ollama.Ollama  # Windows</code></pre>
+# or: winget install Ollama.Ollama  # Windows
+
+# A local model, once Ollama is running
+ollama pull qwen3.5:9b</code></pre>
         </article>
         <article>
           <h3>2. Install YodaMan</h3>
@@ -322,8 +326,8 @@ brew install ollama    # macOS
         <article>
           <h3>macOS Desktop</h3>
           <p>Apple Silicon build for macOS users who want the full local workspace experience.</p>
-          <a class="button primary" href="downloads/YodaMan-0.6.7-arm64-mac.zip" download>Download macOS ZIP</a>
-          <a class="button secondary" href="downloads/YodaMan-0.6.7-arm64.dmg" download>Download macOS DMG</a>
+          <a class="button primary" href="downloads/YodaMan-0.6.8-arm64-mac.zip" download>Download macOS ZIP</a>
+          <a class="button secondary" href="downloads/YodaMan-0.6.8-arm64.dmg" download>Download macOS DMG</a>
           <span>Unzip and drag to Applications, or mount the DMG and drag from there.</span>
         </article>
         <article>
@@ -336,8 +340,8 @@ brew install ollama    # macOS
         <article>
           <h3>Linux Desktop</h3>
           <p>Linux x64 AppImage and portable ZIP for flexible desktop installation.</p>
-          <a class="button primary" href="downloads/yodaman-0.6.7.zip" download>Download Linux ZIP</a>
-          <a class="button secondary" href="downloads/YodaMan-0.6.7.AppImage" download>Download AppImage</a>
+          <a class="button primary" href="downloads/yodaman-0.6.8.zip" download>Download Linux ZIP</a>
+          <a class="button secondary" href="downloads/YodaMan-0.6.8.AppImage" download>Download AppImage</a>
           <span>ZIP for portable setup, or make the AppImage executable (<code>chmod +x</code>) and run it directly.</span>
         </article>
         <article>
@@ -345,27 +349,27 @@ brew install ollama    # macOS
           <p>Install YodaMan from the Marketplace or download the VSIX for editor-native agent access.</p>
           <a class="button primary"
             href="https://marketplace.visualstudio.com/items?itemName=yodaman.vscode-yodaman">View on Marketplace</a>
-          <a class="button secondary" href="downloads/vscode-yodaman-0.6.7.vsix" download>Download VSIX</a>
+          <a class="button secondary" href="downloads/vscode-yodaman-0.6.8.vsix" download>Download VSIX</a>
           <span>Use the VSIX for offline installs or internal distribution.</span>
         </article>
         <article>
           <h3>Holocron VR Plugin</h3>
-          <p>Install the Graphify VR explorer plugin for desktop 3D, WebXR code constellations, Git heatmaps, time
-            travel, voice commands, and agent handoff.</p>
-          <a class="button primary" href="downloads/holocron-vr-0.6.7.zip" download>Download Plugin</a>
-          <span>Extract into your YodaMan plugins directory, then reload plugins.</span>
+          <p>Explore your code graph in 3D on the desktop or in a WebXR headset, with Git heatmaps and history,
+            voice commands, and agent handoff.</p>
+          <a class="button primary" href="downloads/holocron-vr-0.6.8.zip" download>Download Plugin</a>
+          <span>Already bundled with YodaMan, so you do not need this ZIP to use it.</span>
         </article>
         <article>
           <h3>Android Mobile</h3>
           <p>Pair with your YodaMan runtime to monitor tasks, search projects, and approve changes from your phone.</p>
           <a class="button secondary" href="./docs.html#mobile-linking">Pair mobile</a>
-          <span>Mobile access is designed for lightweight oversight away from the keyboard.</span>
+          <span>The Android client runs through Expo from source; there is no Play Store build yet.</span>
         </article>
         <article>
           <h3>iOS Mobile</h3>
           <p>Use the iOS companion experience for task status, approvals, and project visibility on the go.</p>
           <a class="button secondary" href="./docs.html#mobile-linking">Pair mobile</a>
-          <span>Built for quick review moments when you are away from your desktop. The iOS client runs through Expo
+          <span>The iOS client runs through Expo
             from source; there is no App Store build yet.</span>
         </article>
       </div>
@@ -389,7 +393,7 @@ brew install ollama    # macOS
 
   <footer>
     <span>YodaMan</span>
-    <span>Local-first workspace intelligence. Context Expert + Graphify + OpenSpec, in every answer.</span>
+    <span>Local-first workspace intelligence. Built on Context Expert, Graphify, and OpenSpec.</span>
   </footer>
 
   <script>

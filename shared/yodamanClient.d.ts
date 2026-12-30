@@ -31,7 +31,6 @@ export interface YodaManClient {
   health(): Promise<unknown>;
   readiness(projectId?: string): Promise<unknown>;
   plugins(): Promise<unknown>;
-  sessions(): Promise<unknown>;
   // Stardust routes key off projectRoot, not path; omitted, the runtime uses its own cwd.
   stardustBoard(projectRoot?: string): Promise<unknown>;
   stardustDrift(projectRoot?: string, minDependents?: number): Promise<unknown>;
@@ -46,5 +45,6 @@ export interface YodaManClient {
 
 export const API_PATHS: Readonly<Record<string, string>>;
 export function createYodaManClient(runtimeUrl: string, options?: { pairingToken?: string }): YodaManClient;
+export function describeApproval(approval: unknown): { title: string; detail: string };
 export function readEventStream(response: Response, onEvent: (event: YodaManTaskEvent) => void | Promise<void>): Promise<void>;
 export function requestJson(runtimeUrl: string, path: string, options?: RequestInit & { pairingToken?: string }): Promise<unknown>;

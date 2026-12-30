@@ -21,7 +21,7 @@
  * the opposite: searches route directly, and running out of steps reports what
  * was found.
  */
-jest.mock('../../backend/infrastructure/ContextEngine', () => ({
+jest.mock('../../backend/infrastructure/LocalModel', () => ({
     execute: jest.fn(),
     ask: jest.fn(),
     projectName: jest.fn(async (p) => p)
@@ -55,7 +55,7 @@ jest.mock('../../backend/core/SearchPipeline', () => ({
     search: jest.fn(async () => ({ results: [], pillars: { contextExpert: true, graphify: false, openspec: false } }))
 }));
 
-const contextEngine = require('../../backend/infrastructure/ContextEngine');
+const localModel = require('../../backend/infrastructure/LocalModel');
 const toolBox = require('../../backend/infrastructure/ToolBox');
 const agentEngine = require('../../backend/core/AgentReasoningEngine');
 const { search: unifiedSearch } = require('../../backend/core/SearchPipeline');
@@ -74,7 +74,7 @@ beforeEach(() => {
     agentEngine.cancelledTasks.clear();
     agentEngine.pendingApprovals.clear();
     agentEngine.maxIterations = 10;
-    contextEngine.ask.mockReset();
+    localModel.ask.mockReset();
     toolBox.callTool.mockReset();
     unifiedSearch.mockReset();
     unifiedSearch.mockResolvedValue({ results: [], pillars: { contextExpert: true, graphify: false, openspec: false } });
@@ -117,7 +117,7 @@ describe('a plain search typed into Chat', () => {
             'find where user login is handled', 'search-1', (e) => events.push(e), { projectId: WORKSPACE }
         );
 
-        expect(contextEngine.ask).not.toHaveBeenCalled();
+        expect(localModel.ask).not.toHaveBeenCalled();
         expect(unifiedSearch).toHaveBeenCalledTimes(1);
         expect(unifiedSearch).toHaveBeenCalledWith(expect.objectContaining({
             query: 'user login is handled', project: WORKSPACE
@@ -164,15 +164,15 @@ describe('a plain search typed into Chat', () => {
         );
 
         expect(answer).toMatch(/No matches/);
-        expect(contextEngine.ask).not.toHaveBeenCalled();
+        expect(localModel.ask).not.toHaveBeenCalled();
     });
 
     test('needs a workspace, otherwise it takes the normal loop', async () => {
-        contextEngine.ask.mockResolvedValue({ output: 'Which workspace do you mean?' });
+        localModel.ask.mockResolvedValue({ output: 'Which workspace do you mean?' });
 
         await agentEngine.executeTask('find where user login is handled', 'search-4');
 
-        expect(contextEngine.ask).toHaveBeenCalled();
+        expect(localModel.ask).toHaveBeenCalled();
         expect(unifiedSearch).not.toHaveBeenCalled();
     });
 });
@@ -181,7 +181,7 @@ describe('running out of steps', () => {
     test('answers from what was gathered when the model can summarise', async () => {
         agentEngine.maxIterations = 3;
         // Three steps of reading, then a real prose answer on the synthesis turn.
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({ output: 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"auth/login.py"}}' })
             .mockResolvedValueOnce({ output: 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"auth/session.py"}}' })
             .mockResolvedValueOnce({ output: 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"auth/tokens.py"}}' })
@@ -193,13 +193,13 @@ describe('running out of steps', () => {
         expect(answer).toContain('Login is handled in auth/login.py');
         expect(answer).toMatch(/Stopped after 3 steps/);
         // The synthesis prompt forbids tools; check it was actually said.
-        const lastPrompt = contextEngine.ask.mock.calls.at(-1)[0];
+        const lastPrompt = localModel.ask.mock.calls.at(-1)[0];
         expect(lastPrompt).toMatch(/Do NOT call any tool/);
     });
 
     test('lists the files it examined when the summary fails', async () => {
         agentEngine.maxIterations = 2;
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({ output: 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"auth/login.py"}}' })
             .mockResolvedValueOnce({ output: 'TOOL_CALL {"name":"searchCode","parameters":{"query":"session"}}' })
             .mockRejectedValueOnce(new Error('ctx timed out'));
@@ -216,7 +216,7 @@ describe('running out of steps', () => {
 
     test('a synthesis that is still a tool call is not presented as an answer', async () => {
         agentEngine.maxIterations = 1;
-        contextEngine.ask.mockResolvedValue({ output: 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"a.py"}}' });
+        localModel.ask.mockResolvedValue({ output: 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"a.py"}}' });
         toolBox.callTool.mockResolvedValue({ content: 'x' });
 
         const answer = await agentEngine.executeTask('trace everything', 'steps-3', undefined, { projectId: WORKSPACE });
@@ -227,7 +227,7 @@ describe('running out of steps', () => {
 
     test('with nothing gathered, it still ends and says so', async () => {
         agentEngine.maxIterations = 1;
-        contextEngine.ask
+        localModel.ask
             .mockResolvedValueOnce({ output: 'TOOL_CALL {"name":"readFile","parameters":{"filePath":"missing.py"}}' })
             .mockResolvedValueOnce({ output: '' });
         toolBox.callTool.mockResolvedValue({ error: 'File not found' });

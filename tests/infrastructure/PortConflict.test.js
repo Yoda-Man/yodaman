@@ -39,7 +39,7 @@ describe('Runtime port conflict', () => {
         const child = spawn(process.execPath, [serverPath], {
             // YODAMAN_PORT, not PORT. Writing PORT here is what caught the runtime
             // printing `PORT=3091` as the remedy — advice that would not have worked.
-            env: { ...process.env, YODAMAN_PORT: String(port), YODAMAN_DATA_DIR: path.join(scratch, 'data'), YODAMAN_LOG_DIR: path.join(scratch, 'logs') },
+            env: { ...process.env, YODAMAN_PORT: String(port), PATH: require('../helpers/brokenCtx')(scratch), YODAMAN_DATA_DIR: path.join(scratch, 'data'), YODAMAN_LOG_DIR: path.join(scratch, 'logs') },
             stdio: ['ignore', 'pipe', 'pipe']
         });
 

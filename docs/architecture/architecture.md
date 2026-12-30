@@ -1,6 +1,6 @@
 # YodaMan Architecture Overview
 
-This document describes the architecture of YodaMan v0.6.7, a local-first workspace intelligence platform for developers.
+This document describes the architecture of YodaMan v0.6.8, a local-first workspace intelligence platform for developers.
 
 > **Before deleting any file listed here:** a significant part of this system is
 > wired up at runtime rather than through imports — plugins are `require()`d from
@@ -13,8 +13,9 @@ This document describes the architecture of YodaMan v0.6.7, a local-first worksp
 ## System Architecture
 
 YodaMan is organised in six layers. Dependencies mostly point downward, but not
-strictly: `ToolBox` (infrastructure) calls `SearchPipeline` (core), and
-`GraphRanker` and `WorkspaceReadiness` call `SpecDrift` (Stardust).
+strictly: `ToolBox` calls `SearchPipeline`, `FileSystemWatcher` and
+`WorkspaceReadiness` call `QueueService`, and the Stardust modules call the
+infrastructure layer.
 
 ```
 Frontend (React + Vite)
@@ -35,22 +36,22 @@ Core Layer — AgentReasoningEngine, ConversationBuffer, DefaultCodingSkill,
 Infrastructure Layer — AuditLog, CliOutput, ContextEngine, DataPaths, Database,
                        DependencyChecker, DependencyDoctor, EditorLauncher,
                        FileSystemWatcher, GraphFacts, GraphRanker,
-                       GraphifyDoctor, GraphifyService, ImpactAnalyzer, Logger,
-                       McpClients, OllamaConfig, OriginPolicy, PairingService,
-                       PluginAPI, SessionStore, SettingsProvider, SetupPlanner,
+                       GraphifyDoctor, GraphifyService, ImpactAnalyzer,
+                       LocalModel, Logger, McpClients, OllamaConfig,
+                       OriginPolicy, PairingService, PluginAPI, SessionStore, SettingsProvider, SetupPlanner,
                        TaskStore, ToolBox, UninstallPlanner, WorkspaceReadiness
     │
     ▼
 Stardust Layer — SpecBaseline, SpecDrift, StardustLive, StardustWrapper
     │
     ▼
-External — Context Expert CLI (ctx, which runs models through Ollama),
-           Graphify CLI, OpenSpec CLI, Ollama, simple-git, local file system
+External — Context Expert CLI (ctx), Graphify CLI, OpenSpec CLI, Ollama,
+           simple-git, local file system
 ```
 
 The diagram below shows which modules `require()` which, taken from the code.
-`Logger`, `DataPaths` and `CliOutput` are used by many modules and are left out
-to keep it readable.
+`Logger` and `DataPaths` are used by many modules, and `CliOutput` only by
+`AgentReasoningEngine`; all three are left out to keep it readable.
 
 ```mermaid
 graph TD
@@ -100,6 +101,7 @@ graph TD
         Editor[EditorLauncher]
         Mcp[McpClients]
         Ollama[OllamaConfig]
+        Model[LocalModel]
     end
 
     subgraph Stardust_Layer
@@ -118,6 +120,7 @@ graph TD
     API --> Watcher
     API --> Graphify
     API --> Mcp
+    API --> Model
     API --> Ollama
     API --> Origin
     API --> Pairing
@@ -143,10 +146,11 @@ graph TD
     Routes --> Wrapper
     SearchRouter --> Pipeline
     SearchRouter --> Summary
-    Summary --> Engine
+    Summary --> Model
     Agent --> ConvBuf
     Agent --> DefaultSkill
-    Agent --> Engine
+    Agent --> Model
+    Agent --> Ollama
     Agent --> DepCheck
     Agent --> Graphify
     Agent --> Impact
@@ -177,6 +181,9 @@ graph TD
     Tools --> Drift
     Tools --> Wrapper
     Engine --> DepCheck
+    Model --> Engine
+    Model --> Ollama
+    DepCheck --> Ollama
     Graphify --> DepCheck
     GraphFacts --> Graphify
     GraphFacts --> Impact
@@ -193,13 +200,16 @@ graph TD
     DepDoctor --> DepCheck
     GraphifyDoc --> Graphify
     Setup --> DepCheck
-    Baseline --> Engine
+    Baseline --> Model
     Baseline --> GraphFacts
     Baseline --> Impact
     Baseline --> Pipeline
     Baseline --> Drift
     Drift --> GraphFacts
     Live --> Graphify
+    Live --> Origin
+    Live --> Pairing
+    Live --> Settings
     Wrapper --> DepCheck
 ```
 
@@ -209,9 +219,9 @@ graph TD
 core/
 ├── backend/
 │   ├── core/
-│   │   ├── AgentReasoningEngine.js     # Agent loop: ctx ask → tool call → approval gate → result
+│   │   ├── AgentReasoningEngine.js     # Agent loop: local model → tool call → approval gate → result
 │   │   ├── ConversationBuffer.js       # The agent's transcript, bounded to a prompt budget
-│   │   ├── DefaultCodingSkill.js       # Standing coding guidance appended to every system prompt
+│   │   ├── DefaultCodingSkill.js       # Standing coding guidance in the full system prompt
 │   │   ├── QueueService.js             # FIFO queue of ctx index jobs, then a graph update
 │   │   ├── SearchPipeline.js           # THE search: Context Expert -> Graphify -> OpenSpec
 │   │   ├── SearchSummary.js            # Local-model summary of search results, from those results only
@@ -219,9 +229,9 @@ core/
 │   │   └── promptBudget.js             # Prompt size from the context window Ollama serves
 │   ├── infrastructure/
 │   │   ├── AuditLog.js                 # Tool-call audit trail
-│   │   ├── CliOutput.js                # Strips known noise lines from CLI output; summarises errors
-│   │   ├── ContextEngine.js            # ctx CLI wrapper: spawn, ask, project-name resolution
-│   │   ├── DataPaths.js                # Per-user data folder for config.json and yodaman.db
+│   │   ├── CliOutput.js                # Tells a real answer from a reply that only lists sources
+│   │   ├── ContextEngine.js            # ctx CLI wrapper: spawn, JSON parsing, project-name resolution
+│   │   ├── DataPaths.js                # Per-user data folder: config.json, yodaman.db, user plugins
 │   │   ├── Database.js                 # Opens yodaman.db with node:sqlite; creates tables
 │   │   ├── DependencyChecker.js        # Cross-platform tool locator + health checker
 │   │   ├── DependencyDoctor.js         # `yodaman doctor` dependency report
@@ -232,6 +242,7 @@ core/
 │   │   ├── GraphifyDoctor.js           # `yodaman doctor --graph` report
 │   │   ├── GraphifyService.js          # Graphify CLI wrapper: build, status, query, freshness
 │   │   ├── ImpactAnalyzer.js           # Blast-radius analysis for file changes
+│   │   ├── LocalModel.js               # The one client for the local model (Ollama /api/chat)
 │   │   ├── Logger.js                   # Structured JSON logging to console and a rotated file
 │   │   ├── McpClients.js               # Which MCP clients read this workspace, and when
 │   │   ├── OllamaConfig.js             # Read and change the context window Ollama serves
@@ -282,7 +293,7 @@ core/
 │   │   └── useStardustPipeline.js      # Three-tool readiness state for Stardust, fetched once
 │   └── index.css                       # Global styles + custom scrollbar
 ├── bin/                                # CLI entry points: yodaman, yodaman-mcp
-├── plugins/                            # Dynamically loaded tool plugins
+├── plugins/                            # Bundled tool plugins, loaded dynamically
 ├── public/                             # Static assets, in-app manual, vendored libraries
 ├── graphify-out/                       # Generated knowledge graph artifacts
 ├── electron/                           # Electron main process + preload
@@ -291,19 +302,21 @@ core/
 ├── shared/                             # Code shared by runtime and clients: protocol, client, tool capabilities, path lists
 ├── tests/                              # Jest suites
 ├── scripts/                            # Build, release, smoke-test and protocol scripts
-├── docs/                               # Architecture, API, guides
+├── docs/                               # Architecture, API, clients, guides, operations
+├── openspec/                           # OpenSpec specs and changes for YodaMan itself
 ├── packaging/                          # Homebrew formula
-├── website/                            # Marketing website and downloads
+├── website/                            # Marketing website; downloads/ holds the built packages (not committed)
 ├── dist/                               # Vite production build output (not committed)
-├── release/                            # electron-builder output (not committed)
 ├── server.js                           # Express server entry point
 ├── start.js                            # Dev startup script
 ├── package.json                        # Node.js dependencies
 └── vite.config.mjs                     # Vite build configuration
 ```
 
-The user's data is not in this tree: `config.json` and `yodaman.db` live in the
-per-user data folder (`backend/infrastructure/DataPaths.js`), so upgrades keep them.
+The user's data is not in this tree: `config.json`, `yodaman.db`, `sessions.json`,
+`plugins.json` (the disabled plugins) and `plugins/` (the plugins the user added)
+live in the per-user data folder (`backend/infrastructure/DataPaths.js`), so
+upgrades keep them.
 
 ## Layer Responsibilities
 
@@ -344,24 +357,24 @@ Support modules under `backend/interfaces/support/`:
 | Module | File | Purpose |
 |--------|------|---------|
 | **fileUploadService** | `fileUploadService.js` | Temp uploads for Chat attachments, with Multer. Accepts `.dart`, `.js`, `.ts`, `.json`, `.yaml`, `.md`, `.log`, `.txt` up to 5 MB, deletes temp files after 1 hour, and links files to tasks. |
-| **gitService** | `gitService.js` | Git reads via simple-git: commit history, blame, change frequency, heatmap data, the timeline for Holocron's history slider, commit diffs and branch info. |
+| **gitService** | `gitService.js` | Git reads via simple-git: commit history, heatmap data, the timeline for Holocron's history slider, commit diffs and branch info. |
 | **searchRouter** | `searchRouter.js` | HTTP endpoints for search (`/api/search`, `/code`, `/docs`, `/stream`). Each calls `SearchPipeline.search` with a retrieval mode and shapes the response; it holds no search logic of its own. `/stream` then hands the same results to `SearchSummary`, which has the local model summarise them. |
 
 ### 3. Core Layer (`backend/core/`)
 
 **AgentReasoningEngine**: The agent loop.
 1. Builds a `StardustBrief` for the task: what the graph, the specs and drift say about the files involved
-2. Loops for at most 10 steps: send the transcript to Context Expert (`ctx ask`) → parse up to 5 tool calls → run each → append the results
+2. Runs the task through SearchPipeline once and adds the best passages to the prompt, then loops for at most 10 steps: send the transcript to the local model (`LocalModel`) → parse up to 5 tool calls → run each → append the results
 3. Any tool that changes something (`requiresApproval` in `shared/toolCapabilities.js`) pauses for the user: the UI shows the diff and the ImpactAnalyzer blast radius, and nothing is written unless it is approved
-4. Streams events over SSE: `task_started` (sent by RestController), `tool_start`, `awaiting_approval`, `tool_end`, `final_answer`, `response_truncated`, `task_cancelled`, `error`
+4. Reports events, which RestController streams over SSE: `awaiting_approval`, `tool_start`, `tool_end`, `response_truncated`, `task_cancelled`, `error`. RestController itself sends `task_started`, `upload_error` and `final_answer`
 
 Two kinds of task skip the model. A plain search ("find where login is handled") runs the search pipeline directly, and "Run <plugin>" runs that plugin directly when it is read-only and the workspace is the only parameter it requires; a plugin that needs more, such as Lightsaber's `action`, goes through the loop so the model can choose it.
 
 A "Draft baseline specs" task (the Stardust **Draft Specs** button) skips the tool loop: it calls SpecBaseline, then puts `openspec init` (if needed) and each drafted spec through the same approval gate.
 
-**ConversationBuffer**: The agent's transcript, bounded. `ctx ask` is stateless, so the whole conversation is re-sent every step; the buffer keeps it within a budget so the prompt does not grow quadratically or exceed the operating system's argument-size limit. It lives in memory for one task.
+**ConversationBuffer**: The agent's transcript, bounded. A model call keeps nothing between steps, so the whole conversation is re-sent; the buffer keeps it within the context window. A long file is cut on a line, with the line to continue from. It lives in memory for one task.
 
-**DefaultCodingSkill**: The standing coding guidance appended to every system prompt: surface assumptions, prefer the smallest change, keep edits surgical, verify with tests or builds, check drift and impact before risky edits.
+**DefaultCodingSkill**: The standing coding guidance in the full system prompt. A model under 14B on a context window below 16,384 tokens gets a shorter prompt without it. It says: use all three tools, surface assumptions, prefer the smallest change, keep edits surgical, verify with tests or targeted checks, ask when a wrong assumption could do harm.
 
 **QueueService**: A FIFO queue of indexing jobs. Runs `ctx index` for each queued workspace, skipping paths already queued, under a unique index name (`ContextEngine.indexNameFor`) so two folders with the same name can both be indexed. After indexing it starts a Graphify update build.
 
@@ -377,20 +390,21 @@ A "Draft baseline specs" task (the Stardust **Draft Specs** button) skips the to
 
 | Module | File | Purpose |
 |--------|------|---------|
-| **ToolBox** | `ToolBox.js` | Built-in agent tools, plugin loader and permission validation. Loads `.js` files from `plugins/` and checks their permissions against `PLUGIN_PERMISSION_ALLOWLIST`. The disabled list is `plugins.json` in the data folder, copied once from the old `config.json` in the `plugins` folder. A command the agent runs without a `cwd` runs in the active workspace. Commands run only from an executable allowlist, via `execFile` with no shell. Its `searchCode` tool is the search pipeline; raw retrieval (`contextExpertSearch`) is private to the pipeline. Records every tool call in AuditLog. |
-| **ContextEngine** | `ContextEngine.js` | Spawns the `ctx` CLI (`ask`, `list`, and any command through `execute`/`executeJson`) and parses its JSON output; answers pass through CliOutput. Maps a workspace path to its ctx project name, and never to a different project that shares the folder name. Stops running ctx processes on shutdown. |
+| **ToolBox** | `ToolBox.js` | Built-in agent tools, plugin loader and permission validation. Loads `.js` files from the install's `plugins/`, then from `plugins/` in the data folder, and checks their permissions against `PLUGIN_PERMISSION_ALLOWLIST`. The disabled list is `plugins.json` in the data folder, copied once from the old `config.json` in the install's `plugins` folder. A command the agent runs without a `cwd` runs in the active workspace. Commands are off unless `allowAgentCommands` is on, and run only from an executable allowlist, via `execFile` with no shell. Its `searchCode` tool is the search pipeline; raw retrieval (`contextExpertSearch`) is private to the pipeline. Records every tool call in AuditLog. |
+| **ContextEngine** | `ContextEngine.js` | Spawns the `ctx` CLI (`search`, `list`, `status`, `check`, `config`, `remove`) through `execute`/`executeJson` and parses its JSON output. Maps a workspace path to its ctx project name, and never to a different project that shares the folder name. QueueService spawns `ctx index` itself, to log its progress. Stops running ctx processes on shutdown. |
+| **LocalModel** | `LocalModel.js` | The one client for the local model: `/api/chat` on the user's Ollama, with the model Context Expert is configured with and an explicit context window. Used by the agent, `/ask`, the search summary and spec drafts. It never retrieves. |
 | **EditorLauncher** | `EditorLauncher.js` | Opens a file at a line in the user's editor: the OS default for the file type, a chosen app, or any command template (`{file}`, `{line}`, `{column}`). Never runs a shell. |
 | **GraphifyService** | `GraphifyService.js` | Wraps the Graphify CLI: `build()`, `status()`, `freshness()`, `query()`, `explain()`, `pathBetween()`, `affected()`. Tracks whether the graph is older than the source. Finds the `graphify` launcher once, newest Python first, and finds it again if that launcher stops being able to start. |
 | **Logger** | `Logger.js` | Structured JSON logs (`info`, `warn`, `error`) to the console and `~/.yodaman/logs/runtime.log`, rotated at 5 MB with 3 old files kept (`YODAMAN_LOG_DIR`, `YODAMAN_LOG_MAX_BYTES`, `YODAMAN_LOG_MAX_FILES`). A `requestId` middleware tags each request and logs it as `http_request`. |
 | **AuditLog** | `AuditLog.js` | Records every tool call: tool, status, duration, sanitised parameters, and a result summary or the error. Stored in SQLite (`audit_logs`) when available, otherwise a JSON file; the in-memory list keeps the latest 500, returned newest first. |
-| **SessionStore** | `SessionStore.js` | Chat messages per workspace, in a JSON file: read, append, clear. |
+| **SessionStore** | `SessionStore.js` | Chat messages per workspace, in `sessions.json` in the data folder: read, append, clear. Keeps the newest 200 per workspace. |
 | **TaskStore** | `TaskStore.js` | Agent task records in SQLite or a JSON file: list, get, upsert, clear, prune. |
-| **SettingsProvider** | `SettingsProvider.js` | Settings from `config.json` in the data folder, with defaults and `YODAMAN_*` environment overrides (`allowPluginUploads` → `YODAMAN_ALLOW_PLUGIN_UPLOADS`). `drift()` lists security settings changed from their defaults, which the server logs at startup. |
+| **SettingsProvider** | `SettingsProvider.js` | Settings from `config.json` in the data folder, with defaults and `YODAMAN_*` environment overrides (`allowPluginUploads` → `YODAMAN_ALLOW_PLUGIN_UPLOADS`). `drift()` lists settings changed from their defaults, which the server logs at startup. |
 | **PairingService** | `PairingService.js` | Pairing tokens for non-local clients such as the mobile app, valid for 24 hours. Checked on every non-local request while `requirePairingToken` is on (the default). |
-| **FileSystemWatcher** | `FileSystemWatcher.js` | Watches workspace folders with chokidar, ignoring generated, vendored and VCS paths, and queues a re-index in QueueService when files change. |
-| **PluginAPI** | `PluginAPI.js` | The API handed to legacy plugins (Holocron VR style) that use `onLoad`/`onEnable` instead of `execute`: `fetch`, `log`, `ui`, `worker`, `config`. `fetch` refuses a plugin without the `network` or `unrestricted` permission. |
-| **CliOutput** | `CliOutput.js` | Cleans CLI output shown to users: drops lines matching known tip and banner patterns (falling back to the raw text if nothing would be left), and summarises error output. |
-| **DataPaths** | `DataPaths.js` | Where the user's data lives: `config.json` and `yodaman.db` in `~/Library/Application Support/YodaMan` (macOS), `%APPDATA%\YodaMan` (Windows) or `$XDG_CONFIG_HOME/YodaMan`, falling back to `~/.config/YodaMan` (Linux). `YODAMAN_DATA_DIR` moves it. Migrates data left next to the code by older versions. |
+| **FileSystemWatcher** | `FileSystemWatcher.js` | Watches workspace folders with chokidar, three levels deep, and queues a re-index in QueueService 1.5 seconds after the last change (`YODAMAN_WATCH_DEBOUNCE_MS`). Ignores generated, vendored and VCS folders, and installers, archives, compiled files, databases, logs and editor temp files (`shared/ignoredPaths.js`). |
+| **PluginAPI** | `PluginAPI.js` | The API handed to legacy plugins (Holocron VR style) that use `onLoad`/`onEnable` instead of `execute`: `fetch`, `log`, `ui`, `worker`, `config`. `fetch` to another host needs the `network` or `unrestricted` permission; a path such as `/api/health` calls this runtime and needs none. |
+| **CliOutput** | `CliOutput.js` | `hasSubstantiveAnswer()`: whether a model reply holds an actual answer, or is empty or only a list of sources. The agent retries when it does not. |
+| **DataPaths** | `DataPaths.js` | Where the user's data lives: `config.json`, `yodaman.db`, `sessions.json`, `plugins.json` and the user's own `plugins/`, in `~/Library/Application Support/YodaMan` (macOS), `%APPDATA%\YodaMan` (Windows) or `$XDG_CONFIG_HOME/YodaMan`, falling back to `~/.config/YodaMan` (Linux). `YODAMAN_DATA_DIR` moves it. Migrates data left next to the code by older versions. |
 | **Database** | `Database.js` | Opens `yodaman.db` with Node's built-in SQLite (`node:sqlite`) and creates the `tasks` and `audit_logs` tables. Exports `db` and `useSqlite`; when SQLite is unavailable, TaskStore and AuditLog fall back to JSON files. |
 | **DependencyChecker** | `DependencyChecker.js` | Finds Ollama, Context Expert, Graphify and OpenSpec on PATH and in each platform's usual install folders (Electron apps get a minimal PATH), runs each one to prove it starts and to read its version, checks Ollama is responding, and reports as missing a tool that cannot start (such as a launcher whose Python was removed, which it also skips when searching) or a ctx older than the minimum version. |
 | **DependencyDoctor** | `DependencyDoctor.js` | Turns `DependencyChecker.checkAll()` into the `yodaman doctor` report. |
@@ -399,7 +413,7 @@ A "Draft baseline specs" task (the Stardust **Draft Specs** button) skips the to
 | **GraphifyDoctor** | `GraphifyDoctor.js` | The `yodaman doctor --graph` report: per workspace, whether a graph exists, its build state, node and edge counts, orphaned nodes and the most complex file. |
 | **ImpactAnalyzer** | `ImpactAnalyzer.js` | Blast radius for one file, from the Graphify graph: what depends on it, up to a chosen depth (default 2 hops), and whether any test covers it. Runs at every agent approval prompt. |
 | **McpClients** | `McpClients.js` | Records which MCP clients have read this workspace, and when, so the user can see who looked. |
-| **OllamaConfig** | `OllamaConfig.js` | Reads and changes the context length Ollama serves, which defaults to a small window on many machines. |
+| **OllamaConfig** | `OllamaConfig.js` | Reads and changes the context length Ollama serves, which defaults to a small window on many machines. Also gives every model call Ollama's address (`OLLAMA_HOST`) and the window to ask for: the configured one, else 8,192 tokens. |
 | **SetupPlanner** | `SetupPlanner.js` | Turns a dependency check into an ordered install plan and runs it (`yodaman setup`, the Dashboard's Repair). |
 | **UninstallPlanner** | `UninstallPlanner.js` | Lists what removing YodaMan would delete, without deleting anything (`yodaman uninstall`). |
 | **WorkspaceReadiness** | `WorkspaceReadiness.js` | One verdict per workspace from its graph state (GraphifyService) and index state (QueueService): the weakest of `missing`, `unindexed`, `building`, `stale`, `ready`. For a single workspace it can add spec coverage from SpecDrift. |
@@ -407,14 +421,14 @@ A "Draft baseline specs" task (the Stardust **Draft Specs** button) skips the to
 
 ### 5. Stardust Layer (`backend/stardust/`)
 
-The Stardust layer connects YodaMan to OpenSpec, an external spec-driven change management CLI. It provides four capabilities:
+The Stardust layer connects YodaMan to OpenSpec, an external spec-driven change management CLI. It has four modules:
 
 | Module | File | Purpose |
 |--------|------|---------|
 | **StardustLive** | `StardustLive.js` | Real-time dashboard backend. Watches the `openspec/` directory with chokidar, builds change-board snapshots (task progress, status `proposed`, `validated` or `applied`, validation results kept per workspace, graph freshness; `changes/archive/` is skipped), parses operation-grouped spec deltas, and pushes live updates over WebSocket at `/api/stardust/live`. The upgrade passes the REST gates (OriginPolicy and the pairing token), and a `projectRoot` that is not a registered workspace closes the socket with code `1008`. A watcher is released when its last client leaves. `resolveProjectRoot` is the one check every Stardust route uses for `projectRoot`. REST fallbacks: `GET /api/stardust/board`, `GET /api/stardust/deltas/:name`, `PUT /api/stardust/validation/:name`. |
-| **StardustWrapper** | `StardustWrapper.js` | Runs the OpenSpec CLI as a child process for `diagnose`, `validate`, `archive`, `list`, `init` and `install`, preferring a global `openspec` and falling back to `npx openspec`. Propose does not call the CLI: `proposeChange` in `stardustRoutes.js` (and `ToolBox.specPropose`) writes the template files itself. |
+| **StardustWrapper** | `StardustWrapper.js` | Runs the OpenSpec CLI as a child process for `diagnose`, `validate`, `archive`, `list`, `init` and `install`, preferring a global `openspec` and falling back to `npx --no openspec`, which never downloads a package. Propose does not call the CLI: `proposeChange` in `stardustRoutes.js` (and `ToolBox.specPropose`) writes the template files itself. |
 | **SpecDrift** | `SpecDrift.js` | Compares intended architecture (file references in OpenSpec specs) with actual architecture (the Graphify graph). Reports `staleReferences` (a spec cites a file the graph has never seen) and `undocumented` (files with at least two dependents that no spec cites). |
-| **SpecBaseline** | `SpecBaseline.js` | Drafts first OpenSpec specs for a workspace that has none: one capability per top-level module from the graph (six by default, at most twelve), its key code from the search pipeline, and the text from the local model through Context Expert. Writes nothing itself; callers put each draft through the approval gate. |
+| **SpecBaseline** | `SpecBaseline.js` | Drafts first OpenSpec specs for a workspace that has none: one capability per top-level module from the graph (six by default, at most twelve), its key code from the search pipeline, and the text from the local model (`LocalModel`). Writes nothing itself; callers put each draft through the approval gate. |
 
 ## MCP Server (`bin/yodaman-mcp.mjs`)
 
@@ -448,7 +462,7 @@ It is ESM (`.mjs`) because the MCP SDK is ESM-only while the runtime is CommonJS
 ## Plugin Architecture
 
 ```
-plugins/*.js
+plugins/*.js in the install, then plugins/*.js in the data folder
     │  loaded by ToolBox.loadPlugins()
     ▼
 ToolBox.validatePlugin(): an object with a string `name`, and `execute`
@@ -461,8 +475,8 @@ ToolBox.validatePlugin(): an object with a string `name`, and `execute`
 Available to the agent via getToolDefinitions() + callTool()
 ```
 
-Plugins are loaded from the `plugins/` directory. Each `.js` file exports an object with:
-- `name` (string, required) — unique identifier
+The bundled plugins are in the install's `plugins/` directory. Plugins the user adds, by upload, with `yodaman create-plugin` or by hand, are in `plugins/` in the data folder, which upgrades leave alone, and load after the bundled ones. A plugin cannot take the name of a plugin already loaded or of a built-in tool. `.test.js` files are skipped. Each `.js` file exports an object with:
+- `name` (string, required): unique identifier
 - `execute(params)` (async function, required unless the plugin uses the legacy lifecycle) — the tool implementation
 - `permissions` (string[]) — each from `PLUGIN_PERMISSION_ALLOWLIST`; required for plugins uploaded through the UI
 - `description` (string) and `parameters` (JSON schema) — optional; shown to the agent and the UI
@@ -478,10 +492,12 @@ User → POST /api/agent/task { task: "Refactor App.jsx" }
   → RestController opens an SSE stream (task_started)
   → AgentReasoningEngine
     1. Builds a StardustBrief for the task (graph facts, specs, drift)
-    2. Appends DefaultCodingSkill to the system prompt
-    3. Sizes the prompt with promptBudget for the context window Ollama serves
+    2. Picks the system prompt: full, with DefaultCodingSkill, or the short one
+       for a small model on a small window
+    3. Searches for the task through SearchPipeline and sizes the prompt with
+       promptBudget for the context window LocalModel asks Ollama for
     4. Reasoning loop (max 10 steps):
-       a. Send the transcript (ConversationBuffer) to Context Expert (ctx ask)
+       a. Send the transcript (ConversationBuffer) to the local model (LocalModel)
        b. Parse up to 5 TOOL_CALL {...} lines
           (the older <tool_call> form is still accepted)
        c. Classify via shared/toolCapabilities.requiresApproval()
@@ -498,7 +514,8 @@ User → POST /api/agent/task { task: "Refactor App.jsx" }
 Every search (Search mode, Chat, `POST /api/ask`, the agent's `searchCode`
 tool, Trace, docs search, Stardust Compose, MCP) runs one pipeline,
 `backend/core/SearchPipeline.js`. Callers choose what to retrieve; they cannot
-skip a stage. `tests/architecture/SearchPipelineBoundary.test.js` fails the
+skip a stage. The model is given what the pipeline found and never retrieves by
+itself: `ctx ask` is not used. `tests/architecture/SearchPipelineBoundary.test.js` fails the
 build if code searches around it.
 
 ```
@@ -533,14 +550,16 @@ GET /api/health (all workspaces) or GET /api/readiness?projectId=<path> (one)
 
 ```
 User uploads plugin.zip
-  → Multer saves to temp path
-  → Extract with system unzip
-  → Find main.js + plugin.json
-  → Merge permissions from plugin.json into main.js
-  → Copy main.js to plugins/
-  → require() the plugin
+  → Multer saves the zip in plugins/ in the data folder
+  → Extract to a temp folder with system unzip
+  → Refused if a plugin.js is already in either plugins folder
+  → Copy main.js (or the first .js file) to plugins/plugin.js in the data folder
+  → Merge permissions from plugin.json into that copy, delete the zip
+  → ToolBox.requirePlugin() loads it
   → ToolBox.validatePlugin() (permissions array required)
+  → Refused if a plugin of that name is loaded or disabled
   → ToolBox.loadPlugins() (reloads all)
+  A refused or failed upload is removed again
 ```
 
 ### Stardust Change Workflow
@@ -580,11 +599,11 @@ GET /api/stardust/drift (or the agent's specDrift tool) → SpecDrift.detectDrif
 - **Loopback binding**: the server listens on `127.0.0.1` by default (`YODAMAN_HOST`), and logs a warning when bound to anything else.
 - **Pairing tokens**: non-local clients (the mobile app) need a pairing token in `X-YodaMan-Token`, valid for 24 hours, while `requirePairingToken` is on (the default).
 - **File write approvals**: the agent pauses before any tool that changes something; the user approves or rejects in the UI, with the diff and the ImpactAnalyzer blast radius. A rejected write never reaches disk.
-- **Command allowlist**: the agent may run only allowlisted executables, via `execFile` with no shell. Shell metacharacters are refused, and interpreter inline-eval flags (`node -e`, `python3 -c`) are rejected. `allowedCommands` adds executables.
-- **Path validation**: file paths must resolve inside a watched workspace, after resolving symlinks.
-- **Plugin permissions**: validated against `PLUGIN_PERMISSION_ALLOWLIST`; plugin uploads are off unless `allowPluginUploads` is enabled. Default plugins (`DEFAULT_PLUGINS`) cannot be removed or disabled.
+- **Command allowlist**: agent commands are off unless `allowAgentCommands` is on. The agent may then run only allowlisted executables, via `execFile` with no shell. Shell metacharacters are refused, and interpreter inline-eval flags (`node -e`, `python3 -c`) are rejected. `allowedCommands` adds executables.
+- **Path validation**: file paths must resolve inside a watched workspace or the runtime's own working directory, after resolving symlinks.
+- **Plugin permissions**: validated against `PLUGIN_PERMISSION_ALLOWLIST`; plugin uploads are off unless `allowPluginUploads` is enabled. Default plugins (`DEFAULT_PLUGINS`) cannot be removed or disabled, and no bundled plugin can be removed. An `unrestricted` plugin does not run unless `allowUnrestrictedPlugins` is on.
 - **Audit log**: every tool call is recorded with its parameters and duration (SQLite or JSON).
-- **Settings drift**: security settings changed from their defaults are logged at startup (`security_setting_non_default`).
+- **Settings drift**: settings changed from their defaults are logged at startup (`security_setting_non_default`).
 
 > **Design philosophy**: YodaMan is a local runtime serving one user. It has no user accounts, rate limiting or TLS. The threats it does defend against are a web page reaching it through the browser (OriginPolicy), other machines on the network (loopback binding, pairing tokens), and the agent itself (approvals, command allowlist, path checks).
 
@@ -623,7 +642,7 @@ pipeline strip, the Trust tab and the Drift tab agree.
 | **GitPanel** | `GitPanel.jsx` | Git history and branches: commit list, branch view, commit, pull and push. |
 | **GraphStudio** | `GraphStudio.jsx` | Graphify knowledge graph: build status and the graph visualization. |
 | **HealthDashboard** | `HealthDashboard.jsx` | Table of every dependency check from `/api/health`, via useHealthCheck. Has a compact mode for embedding. |
-| **HealthIndicator** | `HealthIndicator.jsx` | Coloured dot for overall health: green all OK, yellow degraded, red error fetching, gray loading. |
+| **HealthIndicator** | `HealthIndicator.jsx` | Coloured dot for overall health: green all OK, yellow when a check failed, gray while checking. |
 | **HolocronVrModal** | `HolocronVrModal.jsx` | Holocron VR constellation modal, built on `src/holocron/` (Three.js scene, layout, history slider, voice, WebXR). |
 | **ImpactAnalysisTab** | `ImpactAnalysisTab.jsx` | Stardust Impact tab: the blast radius of any file, 1 to 4 hops, with test coverage and the specs that reference it. |
 | **LogsModal** | `LogsModal.jsx` | Structured log viewer with filtering by level, severity and user action. |
@@ -637,7 +656,7 @@ pipeline strip, the Trust tab and the Drift tab agree.
 | **SpecDiff** | `SpecDiff.jsx` | A change's spec deltas grouped by operation (ADDED / MODIFIED / REMOVED / RENAMED), as the proposed text alone or side by side with the published spec. |
 | **SpecDriftPanel** | `SpecDriftPanel.jsx` | Stardust Drift tab: stale spec references and undocumented load-bearing modules from SpecDrift. |
 | **Stardust** | `Stardust.jsx` | The Stardust dashboard over Context Expert, Graphify and OpenSpec, with eight tabs: Board, Drift, Compose, Trust, Trace, Diagnostics, Commands and Impact. |
-| **StardustKit** | `StardustKit.jsx` | Shared building blocks for every Stardust tab: `Panel`, `StatTile`, `StatRow`, `FileChip`, `SignalBar`, `Label`, `EmptyState`, `Spinner`, `ErrorNote`, `Explainer`, `GhostButton`. |
+| **StardustKit** | `StardustKit.jsx` | Shared building blocks for every Stardust tab: `Panel`, `StatTile`, `StatRow`, `FileChip`, `SignalBar`, `Label`, `EmptyState`, `Spinner`, `Centered`, `ErrorNote`, `Explainer`, `GhostButton`. |
 | **StatusBar** | `StatusBar.jsx` | Bottom status bar: health, runtime and connection state. |
 | **TrustDashboard** | `TrustDashboard.jsx` | Stardust Trust tab: one verdict on whether YodaMan's answers about this workspace can be trusted right now (Ready, Stale, Working, Missing or Unknown), from WorkspaceReadiness and the drift report, plus runtime checks. |
 | **WelcomeModal** | `WelcomeModal.jsx` | First-run welcome and onboarding. |
@@ -657,10 +676,10 @@ imports directly:
 
 | Dependency | Role | Required |
 |------------|------|----------|
-| **Context Expert** (`yodaman-ctx`, command `ctx`, 1.3.4 or later) | Code indexing, semantic search, and the agent's model calls | Yes |
+| **Context Expert** (`yodaman-ctx`, command `ctx`, 1.3.4 or later) | Code indexing and semantic search | Yes |
 | **Graphify** | Knowledge graph construction | Yes |
 | **OpenSpec** (`openspec`) | Spec-driven change management (Stardust) | Yes |
-| **Ollama** | Local model runner used by Context Expert | Yes |
+| **Ollama** | Local model runner, used by Context Expert and by YodaMan's own model calls (`LocalModel`) | Yes |
 | **simple-git** | Git reads | Yes (bundled) |
 | **Node.js 24+** | Runtime | Yes |
 | **Python 3.10+** | Graphify runtime | Yes |

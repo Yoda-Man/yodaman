@@ -226,7 +226,7 @@ export default function SettingsModal({ onClose, watchedDirs, onWatchChange }) {
                             <p className="text-[10px] text-slate-500 uppercase tracking-widest font-black">System Preferences</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-white/5 rounded-xl transition-all group border border-transparent hover:border-white/10">
+                    <button aria-label="Close" onClick={onClose} className="p-2 hover:bg-white/5 rounded-xl transition-all group border border-transparent hover:border-white/10">
                         <X size={20} className="text-slate-500 group-hover:text-white" />
                     </button>
                 </div>

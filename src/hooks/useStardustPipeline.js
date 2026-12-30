@@ -133,6 +133,7 @@ export function useStardustPipeline(projectRoot) {
     }, [projectRoot]);
 
     useEffect(() => {
+        setState(EMPTY);   // the last workspace's verdict is not this one's
         refresh();
     }, [refresh]);
 

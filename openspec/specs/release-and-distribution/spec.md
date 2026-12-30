@@ -6,7 +6,7 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 ## Requirements
 
 ### Requirement: Release gate chain
-`npm run release:verify` SHALL run thirteen npm scripts in this order, joined with `&&`, and SHALL stop with a non-zero exit at the first one that fails: `version:check`, `build`, `lint`, `test`, `test:coverage`, `audit:prod`, `audit:vendored`, `test:tools`, `release:smoke`, `test:journeys`, `test:plugins`, `test:approval`, `test:packaged`.
+`npm run release:verify` SHALL run thirteen npm scripts in this order, joined with `&&`, and SHALL stop with a non-zero exit at the first one that fails: `version:check`, `build`, `lint`, `test:coverage`, `audit:prod`, `audit:vendored`, `test:tools`, `release:smoke`, `test:journeys`, `test:plugins`, `test:approval`, `test:agent`, `test:packaged`. `test:coverage` runs the whole suite, so `test` is not run as well.
 
 #### Scenario: Every step passes
 - **WHEN** the maintainer runs `npm run release:verify` and each step exits 0
@@ -15,13 +15,17 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 
 #### Scenario: What each step runs
 - **WHEN** the chain runs
-- **THEN** `version:check` is `node scripts/bump-version.js --check`, `build` is `npm run vendor:sync && vite build`, `lint` is `eslint . --max-warnings 0` and `test` is `jest`
-- **AND** `test:coverage` is `jest --coverage --coverageReporters=text-summary`, `audit:prod` is `npm audit --omit=dev --audit-level=high` and `audit:vendored` is `node scripts/audit-vendored.js`
-- **AND** `test:tools`, `release:smoke`, `test:journeys`, `test:plugins`, `test:approval` and `test:packaged` run `scripts/tools-smoke.js`, `release-smoke.js`, `journey-smoke.js`, `plugin-smoke.js`, `approval-smoke.js` and `packaged-smoke.js`
+- **THEN** `version:check` is `node scripts/bump-version.js --check`, `build` is `npm run vendor:sync && vite build` and `lint` is `eslint . --max-warnings 0`
+- **AND** `test:coverage` is `jest --coverage --coverageReporters=text-summary`, `audit:prod` is `npm audit --omit=dev --audit-level=moderate` and `audit:vendored` is `node scripts/audit-vendored.js`
+- **AND** `test:tools`, `release:smoke`, `test:journeys`, `test:plugins`, `test:approval`, `test:agent` and `test:packaged` run `scripts/tools-smoke.js`, `release-smoke.js`, `journey-smoke.js`, `plugin-smoke.js`, `approval-smoke.js`, `agent-eval.js` and `packaged-smoke.js`
 
 #### Scenario: Coverage floor
 - **WHEN** `test:coverage` runs
-- **THEN** Jest fails the step if global coverage of `backend/**/*.js` and `shared/**/*.js` falls below 62% statements, 51% branches, 58% functions or 63% lines
+- **THEN** Jest fails the step if global coverage of `backend/**/*.js` and `shared/**/*.js` falls below 75% statements, 65% branches, 72% functions or 78% lines, or coverage of the interface in `src/` falls below its own floor in `package.json`
+
+#### Scenario: Agent answers are wrong
+- **WHEN** the real local model, asked the known-answer questions in `scripts/agent-eval.js` about this repository, gets any wrong
+- **THEN** `test:agent` prints what it answered and exits 1; it also fails, never skips, when this repository is not indexed
 
 #### Scenario: Lint warnings fail the gate
 - **WHEN** ESLint reports even one warning
@@ -100,7 +104,7 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 #### Scenario: Advisory found
 - **WHEN** a vendored package such as `vis-network` has a moderate or higher advisory
 - **THEN** it prints `Vendored libraries ship to users and have advisories:`, then `  <name>: <severity> (affected <range>)` and `Upgrade the package, then run "npm run vendor:sync".`
-- **AND** it exits 1, and also exits 1 with `Could not parse npm audit output.` when the audit JSON is unreadable
+- **AND** it exits 1, and also exits 1 with `Could not parse npm audit output.` when the audit JSON is unreadable or npm answers without a `vulnerabilities` report
 
 ### Requirement: Real tools smoke
 `npm run test:tools` SHALL check that `ctx`, `graphify`, `openspec` and `ollama` are found and start, using `DependencyChecker.checkAll()`, then build a real Graphify graph of a two-file sample project in a temp folder. It SHALL exit 1 if any tool is missing or the graph is empty.
@@ -149,7 +153,7 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 - **THEN** it spawns `server.js` with `YODAMAN_PORT` set to the smoke port, a fresh temp `YODAMAN_DATA_DIR` holding a copy of the user's config.json, and logs to `YODAMAN_LOG_DIR` (default `<tmpdir>/yodaman-smoke-logs`)
 - **AND** the runtime's sessions, task history and audit log go to that temp folder, which is removed when the run ends
 - **AND** the plugin and approval gates (`plugin-smoke.js`, `approval-smoke.js`) start their runtime the same way, and every script or test that spawns `server.js` sets `YODAMAN_DATA_DIR` (`tests/architecture/SmokeRuntimesUseTempData.test.js`)
-- **AND** if `/api/health` is not healthy within 45 seconds it kills the child and fails with `Journey smoke errored: Runtime did not become healthy in time.`
+- **AND** if `/api/health` is not healthy within 45 seconds it kills the child, removes the temp folder and fails with `Journey smoke errored: Runtime did not become healthy in time.`
 - **AND** a runtime it did not start is reported with `WARNING: reusing a runtime already on <url> that this gate did not start.`
 
 #### Scenario: Search ranking
@@ -163,11 +167,11 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 - **AND** on success it prints `All journey checks passed.`
 
 ### Requirement: Packaged app smoke
-`npm run test:packaged` SHALL boot the `server.js` inside the unpacked desktop build under `release/` on port 3097 (`YODAMAN_PACKAGED_SMOKE_PORT`) with a fresh temp `YODAMAN_DATA_DIR`, and SHALL fail if it does not answer `/api/health` within 60 seconds or writes its database inside the bundle.
+`npm run test:packaged` SHALL boot the `server.js` inside the zip users download, unpacked to a temp folder, on port 3097 (`YODAMAN_PACKAGED_SMOKE_PORT`) with a fresh temp `YODAMAN_DATA_DIR`, and SHALL fail if it does not answer `/api/health` within 60 seconds or writes its database inside the bundle.
 
 #### Scenario: No build present
-- **WHEN** none of `release/mac-arm64/YodaMan.app/...`, `release/mac/YodaMan.app/...`, `release/linux-unpacked/resources/app/server.js` or `release/win-unpacked/resources/app/server.js` exists
-- **THEN** it prints `SKIP: no packaged app found under release/ — run a desktop build first.` and exits 0, so the desktop build must come before the gate to test anything
+- **WHEN** `website/downloads/` holds no zip of this version for the host platform
+- **THEN** it prints `SKIP: no website/downloads/<zip> — run a desktop build first.` and exits 0, so the desktop build must come before the gate to test anything
 
 #### Scenario: Missing module in the package
 - **WHEN** the packaged runtime does not become healthy
@@ -178,7 +182,7 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 - **THEN** it prints `PACKAGED RUNTIME WROTE ITS DATABASE INSIDE THE BUNDLE` (or `NOWHERE`) `: upgrades would erase it.` and exits 1
 
 ### Requirement: Desktop distribution builds
-`npm run desktop:dist` SHALL run `build`, `test:render`, `electron-builder --config electron-builder.json`, `test:packaged` and `website:downloads` in order. `desktop:dist:all` SHALL build macOS arm64, run `test:packaged`, then build Windows and Linux x64, then sync downloads. Output SHALL go to `release/`.
+`npm run desktop:dist` SHALL run `build`, `test:render`, `electron-builder --config electron-builder.json`, `test:packaged` and `website:downloads` in order. `desktop:dist:all` SHALL build macOS arm64, run `test:packaged`, then build Linux x64, then run `website:downloads`. Output SHALL go to `website/downloads/`.
 
 #### Scenario: Render smoke first
 - **WHEN** either dist script runs
@@ -192,16 +196,17 @@ This capability covers how YodaMan is checked, versioned, built and shipped. It 
 #### Scenario: CI release builds
 - **WHEN** a `v*` tag is pushed or `.github/workflows/release.yml` is run by hand
 - **THEN** each platform is built on its native runner with Node 24 and `CSC_IDENTITY_AUTO_DISCOVERY: false`
+- **AND** electron-builder runs with `--publish never`, so the files are only stored as workflow artifacts
 - **AND** the Windows job fails with `Installer is only <n> MB — the payload was not embedded. Refusing to publish.` when the `.exe` is under 50 MB
 
 ### Requirement: Website downloads sync
-`npm run website:downloads` SHALL clear earlier YodaMan, VS Code and Holocron artifacts from `website/downloads/`, copy the current version's artifacts that exist, and rewrite matching `downloads/` links in `website/index.html` to the copied names. Missing artifacts SHALL be warned about and skipped, not fail the script.
+`npm run website:downloads` SHALL leave in `website/downloads/` only the current version's artifacts and files the build did not make, copy in the VS Code extension and Holocron VR, and rewrite matching `downloads/` links in `website/index.html` to those names. Missing artifacts SHALL be warned about and skipped, not fail the script.
 
 #### Scenario: Artifacts copied
 - **WHEN** the sync runs for version `<v>`
-- **THEN** it looks for `release/YodaMan-<v>-arm64.dmg`, `release/YodaMan-<v>-arm64-mac.zip`, `release/YodaMan-<v>.AppImage`, `release/yodaman-<v>.zip` and `extensions/vscode-yodaman/vscode-yodaman-<v>.vsix`
-- **AND** it first deletes files in `website/downloads/` whose names start with `YodaMan`, `yodaman`, `vscode-yodaman` or `holocron-vr`
-- **AND** it prints `Copied <name> to website/downloads (<size> MB)` for each copy
+- **THEN** it expects `YodaMan-<v>-arm64.dmg`, `YodaMan-<v>-arm64-mac.zip`, `YodaMan-<v>.AppImage` and `yodaman-<v>.zip` there, and copies `extensions/vscode-yodaman/vscode-yodaman-<v>.vsix`
+- **AND** it first deletes other files there whose names start with `YodaMan`, `yodaman`, `vscode-yodaman` or `holocron-vr`, and the unpacked apps, `.blockmap` and `.yml` files electron-builder leaves
+- **AND** it prints `Ready in website/downloads: <name> (<size> MB)` for each
 
 #### Scenario: Windows artifacts off Windows
 - **WHEN** the host is not Windows
@@ -271,3 +276,10 @@ The `Dockerfile` SHALL build the web app in a build stage and run `node server.j
 - **THEN** both stages use `node:24-bookworm-slim`, dependencies come from `npm ci`, and the build stage runs `npm run build`
 - **AND** the runtime stage copies `node_modules`, `dist`, `backend`, `shared`, `public`, `plugins`, `server.js`, `start.js`, `package.json` and `config.example.json`, then copies `config.example.json` to `config.json`
 - **AND** it installs `python3`, `python3-pip`, `npm install -g yodaman-ctx --allow-scripts=<the native packages DependencyChecker.js lists>`, `npm install -g @fission-ai/openspec@latest` and `pip install graphifyy`, but not Ollama
+
+### Requirement: No unused packages
+Every package in `dependencies` and `devDependencies` SHALL be named by a script in `package.json` or by a tracked source, test or config file. `@testing-library/dom`, which `@testing-library/react` needs beside it, is the one exception. `tests/architecture/NoUnusedPackages.test.js` MUST fail otherwise.
+
+#### Scenario: Package nobody uses
+- **WHEN** a package is installed that no script or file names
+- **THEN** the test fails and prints its name

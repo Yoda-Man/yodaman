@@ -17,8 +17,13 @@ const bundled = require('../../plugins/plugin.json');
 const present = fs.existsSync(path.join(HOLOCRON, 'package.json'));
 
 (present ? describe : describe.skip)('bundled Holocron VR', () => {
-    const holocron = require(path.join(HOLOCRON, 'package.json'));
-    const manifest = JSON.parse(fs.readFileSync(path.join(HOLOCRON, 'plugin.json'), 'utf8'));
+    // Jest runs this body even when the block is skipped, so the reading waits.
+    let holocron;
+    let manifest;
+    beforeAll(() => {
+        holocron = require(path.join(HOLOCRON, 'package.json'));
+        manifest = JSON.parse(fs.readFileSync(path.join(HOLOCRON, 'plugin.json'), 'utf8'));
+    });
 
     test('has the version Holocron is releasing', () => {
         expect(bundled.version).toBe(holocron.version);

@@ -14,7 +14,7 @@ module.exports = [
     {
         ignores: [
             'dist/**',
-            'release/**',
+            'website/downloads/**',
             // Spawned git worktrees are full copies of the repo at some other
             // commit. Linting them reports that older commit's problems as if
             // they were current — which failed this gate on empty catch blocks
@@ -195,5 +195,9 @@ module.exports = [
             'no-unused-vars': ['warn', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],
             'no-empty': ['error', { allowEmptyCatch: true }]
         }
+    },
+    {
+        files: ['tests/ui/**/*.js', 'tests/helpers/ui.js'],
+        languageOptions: { globals: { ...globals.browser } }
     }
 ];

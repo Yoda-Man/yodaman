@@ -171,18 +171,13 @@ function tag(hits, project) {
     try {
         const specs = project ? specDrift.readSpecs(project) : [];
         if (!specs || specs.length === 0) return { hits, specsFound: false };
-        const mentions = new Map();
-        for (const spec of specs) {
-            for (const ref of specDrift.extractReferences(spec.text)) {
-                mentions.set(ref, (mentions.get(ref) || new Set()).add(spec.id));
-            }
-        }
+        const cited = specs.map((spec) => ({ id: spec.id, refs: specDrift.extractReferences(spec.text) }));
         return {
             specsFound: true,
             hits: hits.map((hit) => {
                 const file = hitPath(hit);
-                const found = mentions.get(file) || mentions.get(file.split('/').pop());
-                return { ...hit, specFlag: found ? { covered: true, specs: [...found].slice(0, 3) } : { covered: false } };
+                const found = file ? cited.filter(({ refs }) => refs.some((ref) => specDrift.citesFile(ref, file))).map(({ id }) => id) : [];
+                return { ...hit, specFlag: found.length ? { covered: true, specs: found.slice(0, 3) } : { covered: false } };
             })
         };
     } catch (_err) {

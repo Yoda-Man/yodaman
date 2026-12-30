@@ -41,22 +41,26 @@ const READ_ONLY_TOOLS = [
 ];
 
 /**
- * Plugin permissions that imply a change to something.
+ * Plugin permissions that only read or stay on screen. The list names what is
+ * SAFE, so a permission added tomorrow pauses until someone declares it here.
+ * It used to name what was dangerous, and `network` was missing: a plugin that
+ * could send code off the machine ran without asking.
  *
  * Compared by exact membership, never substring: an earlier capability label
- * matched `audit:write` on the substring "write" and told users a read-only
- * plugin could modify their files. A label that overstates is worse than none,
- * and here it would also gate tools that need no gate. Every entry is spelled
- * out in full for that reason.
+ * matched `audit:write` on the substring "write".
  */
-const MUTATING_PERMISSIONS = [
-    'write',
-    'unrestricted',
-    'command',
-    'audit:write',
-    'agent:invoke',
-    'task:create',
-    'filesystem:write'
+const SAFE_PERMISSIONS = [
+    'read',
+    'search',
+    'graphify:read',
+    'git:read',
+    'filesystem:read-selected',
+    'desktop:openFile',
+    'desktop:openfile',
+    'storage:indexeddb',
+    'upload:temp',
+    'speech',
+    'webxr'
 ];
 
 /**
@@ -74,7 +78,7 @@ function requiresApproval(toolName, descriptor = {}) {
     // empty or absent list is not a claim of safety, so it falls through to the
     // allowlist below rather than being treated as read-only.
     if (Array.isArray(permissions) && permissions.length > 0) {
-        return permissions.some((permission) => MUTATING_PERMISSIONS.includes(permission));
+        return !permissions.every((permission) => SAFE_PERMISSIONS.includes(permission));
     }
 
     return !READ_ONLY_TOOLS.includes(toolName);
@@ -87,7 +91,7 @@ function isReadOnlyTool(toolName) {
 
 module.exports = {
     READ_ONLY_TOOLS,
-    MUTATING_PERMISSIONS,
+    SAFE_PERMISSIONS,
     requiresApproval,
     isReadOnlyTool
 };

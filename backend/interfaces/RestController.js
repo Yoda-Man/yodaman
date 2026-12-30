@@ -8,6 +8,7 @@ const execFileAsync = require('util').promisify(execFile);
 
 // Infrastructure Layer
 const contextEngine = require('../infrastructure/ContextEngine');
+const localModel = require('../infrastructure/LocalModel');
 const watcherService = require('../infrastructure/FileSystemWatcher');
 const toolBox = require('../infrastructure/ToolBox');
 const searchRouter = require('../services/searchRouter');
@@ -45,12 +46,12 @@ router.use((req, _res, next) => {
     req.body ??= {};
     next();
 });
-const PLUGINS_DIR = path.resolve(__dirname, '../../plugins');
+const BUNDLED_PLUGINS_DIR = path.resolve(__dirname, '../../plugins');
 const DEFAULT_PLUGINS = new Set(['graphify', 'Grand-Inquisitor', 'CodeTrooper', 'Droid-Sweep', 'lightsaber']);
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        cb(null, PLUGINS_DIR);
+        fs.mkdir(dataPaths.userPluginsDir(), { recursive: true }, (err) => cb(err, dataPaths.userPluginsDir()));
     },
     filename: (req, file, cb) => {
         try {
@@ -109,7 +110,7 @@ function safePluginFilename(originalName) {
  */
 function newPluginFilename(originalName) {
     const filename = safePluginFilename(originalName);
-    if (fs.existsSync(path.join(PLUGINS_DIR, filename))) {
+    if ([BUNDLED_PLUGINS_DIR, dataPaths.userPluginsDir()].some((dir) => fs.existsSync(path.join(dir, filename)))) {
         throw Object.assign(new Error(`A plugin file named ${filename} is already installed. Delete it first to replace it.`), { status: 409, code: 'plugin_exists' });
     }
     return filename;
@@ -220,13 +221,18 @@ router.use(pairingTokenGate);
 
 router.use('/upload', fileUploadService.router);
 
+/** Set while config.json exists but cannot be read: writing then would wipe it. */
+let configError = null;
+
 function loadConfig() {
+    configError = null;
     config = { watchedDirectories: [], removedDirectories: [] };
     const configPath = getConfigPath();
     if (fs.existsSync(configPath)) {
         try {
             config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
         } catch (err) {
+            configError = err;
             logger.error('config_load_failed', err, { path: configPath });
             config = { watchedDirectories: [], removedDirectories: [] };
         }
@@ -243,6 +249,13 @@ function loadConfig() {
 
 loadConfig();
 
+/** Answers the request and returns true when config.json must not be written. */
+function refusedUnreadableConfig(res) {
+    if (!configError) return false;
+    jsonError(res, 500, `config.json could not be read, so nothing was changed: ${configError.message}`, 'config_unreadable');
+    return true;
+}
+
 function saveConfig() {
     dataPaths.prepareDataDir();
     fs.writeFileSync(getConfigPath(), JSON.stringify(config, null, 2));
@@ -252,7 +265,7 @@ function isGeneratedTempWorkspace(dirPath) {
     const resolved = path.resolve(String(dirPath || ''));
     const relativeToTmp = path.relative(os.tmpdir(), resolved);
     const insideTmp = relativeToTmp && !relativeToTmp.startsWith('..') && !path.isAbsolute(relativeToTmp);
-    return insideTmp && /^yodaman-(graph-studio|graphify-service|graph-doctor|docs|audit-test|test)-/.test(path.basename(resolved));
+    return insideTmp && /^yodaman-(graph-studio|graphify-service|graph-doctor|docs|audit-test|approval|test)-/.test(path.basename(resolved));
 }
 
 /**
@@ -324,7 +337,7 @@ function formatSearchResult(result, index) {
 function buildLocalAskFallbackAnswer({ question, hits, graphInsights, cause }) {
     const snippets = hits.map(formatSearchResult).join('\n\n');
     return [
-        `YodaMan could not reach ctx ask (${cause.message}), so it answered from local workspace context instead.`,
+        `The local model did not answer (${cause.message}). This is what the search found instead.`,
         '',
         graphInsights ? `Graph context:\n${graphInsights}` : 'Graph context: no graph context was available.',
         '',
@@ -387,6 +400,7 @@ router.post('/projects', (req, res) => {
     }
 
     loadConfig();
+    if (refusedUnreadableConfig(res)) return;
     if (!config.watchedDirectories.includes(resolvedPath)) {
         config.watchedDirectories.push(resolvedPath);
         config.removedDirectories = config.removedDirectories.filter(p => p !== resolvedPath);
@@ -408,6 +422,7 @@ router.delete('/projects', async (req, res) => {
     }
     
     loadConfig();
+    if (refusedUnreadableConfig(res)) return;
     const wasWatched = config.watchedDirectories.includes(resolvedPath);
     config.watchedDirectories = config.watchedDirectories.filter(p => p !== resolvedPath);
     if (!config.removedDirectories.includes(resolvedPath)) {
@@ -434,6 +449,7 @@ router.put('/projects', (req, res) => {
     }
 
     loadConfig();
+    if (refusedUnreadableConfig(res)) return;
     if (!config.watchedDirectories.includes(resolvedPath)) {
         return jsonError(res, 404, 'Project path is not being watched', 'project_not_found');
     }
@@ -511,7 +527,10 @@ router.post('/ask', async (req, res) => {
         let graphInsights = '';
         if (projectPath) {
             const report = sanitizeGraphReportForChat(graphifyService.readReport(projectPath, { maxChars: 4000 }));
-            const queryInsights = await graphifyService.query(question, projectPath);
+            const queryInsights = await graphifyService.query(question, projectPath).catch((err) => {
+                logger.warn('ask_graph_failed', { requestId: req.id, projectPath, error: err.message });
+                return '(Graphify could not answer.)';
+            });
             graphInsights = [
                 'Graph report summary:',
                 report || '(No Graphify report generated yet.)',
@@ -532,16 +551,16 @@ router.post('/ask', async (req, res) => {
             : [];
         let answer;
         try {
-            const timeoutMs = Number(process.env.YODAMAN_CTX_ASK_TIMEOUT_MS || 12000);
-            // ContextEngine.ask scopes ctx to the workspace (-p) and bounds the prompt, as for the agent.
-            const { output } = await contextEngine.ask(buildAskPrompt(question, graphInsights, hits), { project: projectPath, timeoutMs });
-            answer = contextEngine.stripCliNoise(output);
-        } catch (ctxErr) {
-            logger.warn('ask_ctx_fallback_started', {
+            const timeoutMs = Number(process.env.YODAMAN_CTX_ASK_TIMEOUT_MS || 120000);
+            const reply = await localModel.ask(buildAskPrompt(question, graphInsights, hits), { timeoutMs });
+            answer = reply.partial ? `${reply.output.trim()}\n\n_This answer is incomplete: ${reply.error}._` : reply.output.trim();
+            if (!answer) throw new Error('the local model returned no text');
+        } catch (modelErr) {
+            logger.warn('ask_model_fallback_started', {
                 requestId: req.id,
                 projectId,
                 projectPath,
-                error: ctxErr.message,
+                error: modelErr.message,
                 userAction: 'chat_ask',
                 severity: 'medium'
             });
@@ -549,7 +568,7 @@ router.post('/ask', async (req, res) => {
                 question,
                 hits,
                 graphInsights,
-                cause: ctxErr
+                cause: modelErr
             });
         }
         if (projectPath && answer) {
@@ -700,9 +719,15 @@ const plugins = Array.from(toolBox.plugins.values()).map(p => ({
         permissions: p.permissions,
         restricted: !p.permissions.includes('unrestricted'),
         // The Plugins page offers Delete only where it can succeed.
-        isDefault: DEFAULT_PLUGINS.has(p.name)
+        isDefault: DEFAULT_PLUGINS.has(p.name),
+        bundled: toolBox.isBundledPlugin(p._path)
     }));
     res.json(plugins);
+});
+
+// Their own route: GET /plugins lists what the agent can call.
+router.get('/plugins/disabled', (req, res) => {
+    res.json([...toolBox.disabledPlugins]);
 });
 
 router.post('/plugins', requirePluginUploadsEnabled, receivePluginUpload, (req, res) => {
@@ -741,7 +766,7 @@ router.post('/plugins', requirePluginUploadsEnabled, receivePluginUpload, (req, 
             // main.js, and plugins/main.js is Holocron's, so naming it after the
             // entry refused every such archive.
             const safeName = newPluginFilename(`${path.basename(pluginFilename, '.zip')}.js`);
-            const targetPath = path.join(PLUGINS_DIR, safeName);
+            const targetPath = path.join(dataPaths.userPluginsDir(), safeName);
             fs.copyFileSync(mainEntry, targetPath, fs.constants.COPYFILE_EXCL);
             installedPath = targetPath;
 
@@ -754,9 +779,6 @@ router.post('/plugins', requirePluginUploadsEnabled, receivePluginUpload, (req, 
                 try {
                     const meta = JSON.parse(fs.readFileSync(jf, 'utf8'));
                     if (Array.isArray(meta.permissions)) mergedPermissions = meta.permissions;
-                    // Also copy plugin.json to plugins dir for reference
-                    const jsonTarget = path.join(PLUGINS_DIR, path.basename(jf));
-                    if (!fs.existsSync(jsonTarget)) fs.copyFileSync(jf, jsonTarget);
                 } catch (e) { logger.warn('plugin_json_parse_failed', { file: jf, error: e.message }); }
             }
             // Apply merged permissions by appending to the plugin source
@@ -764,7 +786,7 @@ router.post('/plugins', requirePluginUploadsEnabled, receivePluginUpload, (req, 
                 let content = fs.readFileSync(targetPath, 'utf8');
                 const permStr = JSON.stringify(mergedPermissions);
                 // Inject permissions after name field
-                content = content.replace(/name:\s*['"][^'"]+['"]/, `$&,permissions:${permStr}`);
+                content = content.replace(/name:\s*(['"`])[^'"`]+\1/, `$&,permissions:${permStr}`);
                 fs.writeFileSync(targetPath, content, 'utf8');
                 logger.info('plugin_merge_permissions', { permissions: mergedPermissions });
             }
@@ -780,12 +802,11 @@ router.post('/plugins', requirePluginUploadsEnabled, receivePluginUpload, (req, 
         const validatedName = safePluginFilename(pluginFilename);
         if (!pluginFilename.endsWith('.zip')) {
             // Only re-validate path if we didn't already extract
-            pluginPath = path.join(PLUGINS_DIR, validatedName);
+            pluginPath = path.join(dataPaths.userPluginsDir(), validatedName);
         }
 
         logger.info('plugin_upload_require', { pluginPath });
-        delete require.cache[require.resolve(pluginPath)];
-        const plugin = require(pluginPath);
+        const plugin = toolBox.requirePlugin(pluginPath);
         logger.info('plugin_upload_validate', { name: plugin.name, file: pluginFilename });
         toolBox.validatePlugin(plugin, { requireExplicitPermissions: true });
         // A new file must not take over an installed plugin's name either.
@@ -816,19 +837,27 @@ router.delete('/plugins/:name', (req, res) => {
 
     // A disabled plugin is not loaded, so its file is found the way ToolBox
     // matches files to the disabled list: by the name in the source.
-    const filename = toolBox.plugins.get(name)?._filename
+    const file = toolBox.plugins.get(name)?._path
         || (toolBox.disabledPlugins.has(name) && pluginFileNamed(name));
-    if (!filename) return jsonError(res, 404, 'Plugin not found', 'plugin_not_found');
+    if (!file) return jsonError(res, 404, 'Plugin not found', 'plugin_not_found');
 
-    fs.rmSync(path.join(PLUGINS_DIR, filename), { force: true });
+    // Its file is part of the install: an upgrade brings it back, and deleting
+    // it breaks a signed app's signature.
+    if (toolBox.isBundledPlugin(file)) {
+        return jsonError(res, 403, `${name} comes with YodaMan and cannot be removed, only disabled`, 'mandatory_plugin');
+    }
+
+    fs.rmSync(file, { force: true });
     toolBox.plugins.delete(name);
     if (toolBox.disabledPlugins.delete(name)) toolBox.saveDisabledConfig();
     res.json({ message: 'Plugin deleted' });
 });
 
 function pluginFileNamed(name) {
-    return fs.readdirSync(PLUGINS_DIR).find((file) => file.endsWith('.js') && !file.endsWith('.test.js')
-        && fs.readFileSync(path.join(PLUGINS_DIR, file), 'utf8').match(/name:\s*['"]([^'"]+)['"]/)?.[1] === name);
+    return [BUNDLED_PLUGINS_DIR, dataPaths.userPluginsDir()].filter((dir) => fs.existsSync(dir))
+        .flatMap((dir) => fs.readdirSync(dir).map((file) => path.join(dir, file)))
+        .find((file) => file.endsWith('.js') && !file.endsWith('.test.js')
+        && toolBox.pluginNameIn(fs.readFileSync(file, 'utf8')) === name);
 }
 
 // --- Plugin Enable/Disable ---
@@ -1146,7 +1175,12 @@ router.delete('/agent/tasks', (req, res) => {
 
 // The audit trail records what a paired device did, so it is cleared from this computer only, like the logs.
 router.delete('/audit', auditLocalOnly, (req, res) => {
-    auditLog.clear();
+    try {
+        auditLog.clear();
+    } catch (err) {
+        logger.error('auditlog_clear_failed', err, { requestId: req.id });
+        return jsonError(res, 500, `The audit log could not be cleared: ${err.message}`, 'audit_clear_failed');
+    }
     res.json({ message: 'Audit logs cleared' });
 });
 

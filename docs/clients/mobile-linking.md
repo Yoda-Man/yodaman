@@ -7,7 +7,8 @@ The mobile app cannot use `127.0.0.1` to reach your Mac. On a phone, `127.0.0.1`
 1. Start YodaMan on your Mac bound to the network. The runtime listens on loopback (`127.0.0.1`) by default, so a phone cannot reach it until you opt in:
 
    ```bash
-   YODAMAN_HOST=0.0.0.0 npm run server
+   YODAMAN_HOST=0.0.0.0 yodaman          # installed copy
+   YODAMAN_HOST=0.0.0.0 npm run server   # source checkout
    ```
 
    The runtime logs `runtime_bound_non_loopback` at startup as a reminder that pairing tokens are now the only control.
@@ -43,14 +44,14 @@ Without `runtimeUrl` in the body, the link uses the host the request was sent to
 
 Paste the `deepLink` into the mobile Runtime URL field and tap Use pairing link, or enter the URL and token manually.
 
-Tokens are held in the runtime's memory only, so restarting the runtime invalidates every token. `GET /api/pairing` lists active tokens and `POST /api/pairing/revoke` with `{"token": "..."}` revokes one.
+Tokens are held in the runtime's memory only, so restarting the runtime invalidates every token. `GET /api/pairing` lists when each active token was created and expires, never the token itself, and `POST /api/pairing/revoke` with `{"token": "..."}` revokes one.
 
 ## Token Enforcement
 
 Pairing tokens are required for non-local clients by default (the `requirePairingToken` setting, shown in Settings as Require Pairing Token). To disable that requirement for trusted local-only development, start the runtime with:
 
 ```bash
-YODAMAN_REQUIRE_PAIRING_TOKEN=false npm run server
+YODAMAN_REQUIRE_PAIRING_TOKEN=false yodaman
 ```
 
 Localhost clients (requests from `127.0.0.1` or `::1`) still work without a token. Remote clients must send this header on every route; the `/api/pairing` routes are not reachable from other machines at all:

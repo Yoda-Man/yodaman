@@ -114,7 +114,7 @@ describe('ToolBox.getToolDefinitions', () => {
         const docs = toolBox.getToolDefinitions();
 
         // The old form was `readFile(filePath)` — no type, no hint at all.
-        expect(docs).toMatch(/readFile\(filePath: string\)/);
+        expect(docs).toMatch(/readFile\(filePath: string, startLine\?: number/);
         // Optional parameters are marked, so the model stops omitting `project`
         // and silently getting the runtime's cwd.
         expect(docs).toMatch(/project\?: string/);
@@ -128,9 +128,7 @@ describe('ToolBox.getToolDefinitions', () => {
         const docs = toolBox.getToolDefinitions();
 
         expect(docs).toContain('Parameter conventions:');
-        expect(docs).toMatch(/`project` takes an absolute workspace path/);
-
-        const repeats = (docs.match(/absolute workspace path/g) || []).length;
+        const repeats = (docs.match(/`project` is the active workspace/g) || []).length;
         expect(repeats).toBe(1);
     });
 

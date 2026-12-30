@@ -21,10 +21,10 @@ The runtime SHALL listen on `YODAMAN_PORT` (default 3090) and bind `YODAMAN_HOST
 - **THEN** `runtime_port_in_use` is logged, stderr says `YodaMan cannot start: port <port> is already in use.` with an `lsof` command and the `YODAMAN_PORT=3091 yodaman` example, and the process exits with code 2
 
 ### Requirement: Middleware order
-The app SHALL apply, in order: CORS for loopback origins only, the JSON body parser, the request id, the request logger, security headers, static files from `dist/` when that folder exists, the API router at `/api`, the error handler, and the single-page fallback `GET /*splat`. The API router SHALL treat a request with no JSON body as an empty body `{}`, and MUST end with a JSON 404 so no `/api` path reaches the fallback.
+The app SHALL apply, in order: security headers, CORS for loopback origins only, the request id, the request logger, the JSON body parser, static files from `dist/` when that folder exists, the API router at `/api`, the error handler, and the single-page fallback `GET /*splat`. The API router SHALL treat a request with no JSON body as an empty body `{}`, and MUST end with a JSON 404 so no `/api` path reaches the fallback.
 
 #### Scenario: Security headers
-- **WHEN** any response is sent
+- **WHEN** any response is sent, including an error from the JSON body parser
 - **THEN** it carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`
 - **AND** `Content-Security-Policy: default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' http://localhost:* http://127.0.0.1:*`
 
@@ -44,7 +44,7 @@ Any GET outside `/api` that no earlier handler answered SHALL be served `dist/in
 - **THEN** the answer is 404 `{ error: "No API route for GET /api/no-such-route", code: "not_found" }`, not the web app
 
 ### Requirement: Error shapes
-Route errors SHALL be JSON `{ error, code }` from `jsonError`. An error that reaches the app error handler SHALL answer 500 `{ error, requestId, code: "http_unhandled_error" }` and be logged as `http_unhandled_error` with severity `critical`.
+Route errors SHALL be JSON `{ error, code }` from `jsonError`. An error that reaches the app error handler with a 4xx status, such as malformed JSON, SHALL answer that status with code `invalid_request`; any other SHALL answer 500 `{ error, requestId, code: "http_unhandled_error" }` and be logged as `http_unhandled_error` with severity `critical`.
 
 #### Scenario: Validation helpers
 - **WHEN** `validateString` gets a missing or blank value for `path`
@@ -54,6 +54,10 @@ Route errors SHALL be JSON `{ error, code }` from `jsonError`. An error that rea
 #### Scenario: Unhandled error
 - **WHEN** a handler throws
 - **THEN** the response includes the request's `requestId`, matching its `X-Request-Id` header
+
+#### Scenario: Malformed JSON
+- **WHEN** `POST /api/ask` is sent with the body `{bad`
+- **THEN** the answer is 400 `{ error, requestId, code: "invalid_request" }`, and a body over the limit is 413
 
 #### Scenario: No JSON body
 - **WHEN** `PUT /api/settings`, `POST /api/pairing/revoke` or `POST /api/agent/approve` is sent with no body
@@ -170,4 +174,4 @@ After listening, the runtime SHALL log `data_dir_ready`, report setting drift, t
 #### Scenario: Graphify outside PATH
 - **WHEN** `YODAMAN_GRAPHIFY_BIN` is set
 - **THEN** that file is used; otherwise `~/Library/Python/*/bin/graphify`, else `graphify`
-- **AND** on failure the script prints `Install it with: python3 -m pip install --user graphifyy`
+- **AND** on failure the script prints `Install it with: python3 -m pip install --user graphifyy` (with `--break-system-packages` on macOS)

@@ -11,7 +11,7 @@ export function driftRows(report) {
   return [
     ...(report?.staleReferences || []).map((s) => ({
       file: s.reference,
-      detail: `${s.spec} cites it, but the graph has no such file`
+      detail: `${s.spec} cites it, but it does not exist`
     })),
     ...(report?.undocumented || []).map((u) => ({
       file: u.file,

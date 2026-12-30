@@ -42,7 +42,7 @@ Reports against these are in scope:
   The gates that matter here:
   - Every route that changes or reads a workspace on request (git commit, push,
     pull and new branch, Stardust, `/api/ask`, `/api/reindex`,
-    `/api/readiness`, Graphify) accepts only a workspace you have added
+    `/api/readiness`, `/api/agent/task`, Graphify) accepts only a workspace you have added
     (`404 workspace_not_registered` otherwise).
   - The live OpenSpec board socket (`/api/stardust/live`) passes the same
     gates as the REST routes: a cross-site page is refused, and another device

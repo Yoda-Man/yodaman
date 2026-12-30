@@ -1,20 +1,15 @@
 /**
  * ConversationBuffer — the agent's transcript, bounded.
  *
- * `ctx ask` is stateless: it takes one question per invocation and keeps nothing
- * between calls, so the whole conversation has to be re-sent every iteration.
- * The loop used to do that by appending to a plain string, which had three
+ * A model call is stateless: it keeps nothing between calls, so the whole conversation has to be re-sent every iteration.
+ * The loop used to do that by appending to a plain string, which had two
  * compounding costs:
  *
  *   1. Quadratic tokens. Iteration N re-sends everything from iterations 1..N-1.
  *      A 10-step task pays for the first step's context ten times.
- *   2. Poisoned retrieval. `ctx ask` runs RAG over the question text, so the
- *      question *is* the retrieval query. Handing it a 40KB transcript makes the
- *      query embedding meaningless and the retrieved chunks close to random.
- *   3. A hard ceiling. The prompt travels as a single argv entry, and argv plus
- *      environment share ARG_MAX (1MB on macOS, often 128KB per entry on Linux).
- *      One `readFile` on a large file could push a task past it and turn the
- *      next spawn into E2BIG — a crash, not a degradation.
+ *   2. A hard ceiling. What does not fit the window is dropped from the front, and
+ *      the front is the system prompt. One `readFile` on a large file could push
+ *      the tool instructions out: a silent failure, not a degradation.
  *
  * So the transcript is bounded here instead. Three mechanisms, in order of how
  * much they save:
@@ -32,6 +27,8 @@
  *   not repeat it) without keeping its bulk. Deliberately mechanical: an LLM
  *   summary would cost a round trip per iteration and could invent history.
  */
+
+const { hitPath } = require('../../shared/searchHits');
 
 /**
  * Total prompt budget, measured rather than guessed.
@@ -71,11 +68,27 @@ function clip(text, maxChars = MAX_ENTRY_CHARS) {
     return `${value.slice(0, maxChars)}\n… [${removed} more characters omitted from the transcript]`;
 }
 
+/** File text as text, not JSON, cut on a line with the line to continue from. */
+function clipFile({ content, startLine = 1, totalLines }, maxChars) {
+    if (content.length <= maxChars) return content;
+    const room = maxChars - 120;   // the note below has to fit too
+    const kept = content.slice(0, Math.max(content.lastIndexOf('\n', room), 0) || room);
+    const last = startLine + kept.split('\n').length - 1;
+    const total = totalLines || content.split('\n').length;
+    return `${kept}\n… [lines ${startLine}-${last} of ${total} shown. Call readFile with startLine ${last + 1} for more]`;
+}
+
+const fileTextOf = (result) => (result && typeof result === 'object' && typeof result.content === 'string' ? result : null);
+
 /** One line describing a tool result without carrying its payload. */
-function digestToolResult(tool, result) {
+function digestToolResult(tool, result, target) {
     if (result && typeof result === 'object' && result.error) {
         return `${tool} → error: ${String(result.error).slice(0, 120)}`;
     }
+    // Which files, not just that it worked: otherwise the model has to search again.
+    const found = [...new Set((Array.isArray(result) ? result : []).map(hitPath).filter(Boolean))].slice(0, 5);
+    if (found.length) return `${tool} → ${found.join(', ')}`;
+    if (target) return `${tool}(${target}) → ok`;
     if (result && typeof result === 'object') {
         const keys = Object.keys(result).slice(0, 6).join(', ');
         return `${tool} → ok {${keys}}`;
@@ -86,7 +99,7 @@ function digestToolResult(tool, result) {
 class ConversationBuffer {
     /**
      * @param {object} options
-     * @param {string} options.system      System prompt. Sent on every call — ctx has no session to hold it.
+     * @param {string} options.system      System prompt. Sent on every call; there is no session to hold it.
      * @param {string} [options.brief]     Stardust brief: the workspace's own state, built once per task.
      * @param {string} options.task        The user's task. Never elided.
      * @param {number} [options.maxPromptChars] Whole-prompt budget, not just the history.
@@ -132,11 +145,13 @@ class ConversationBuffer {
         this.turns.push({ role: 'Assistant', text: value, digest: 'assistant reasoning' });
     }
 
-    addToolResult(tool, result) {
+    addToolResult(tool, result, parameters = {}) {
+        const file = fileTextOf(result);
         this.turns.push({
             role: 'System (Tool Result)',
-            text: clip(result, this.entryCap()),
-            digest: digestToolResult(tool, result),
+            file,
+            text: file ? clipFile(file, this.entryCap()) : clip(result, this.entryCap()),
+            digest: digestToolResult(tool, result, parameters?.filePath || parameters?.file),
         });
     }
 
@@ -165,7 +180,8 @@ class ConversationBuffer {
         // it instead, and let stats() report the prompt is over budget.
         const cap = this.entryCap();
         for (const turn of this.turns) {
-            if (turn.text.length > cap) turn.text = clip(turn.text, cap);
+            // From the file again, so the note still names the right next line.
+            if (turn.text.length > cap) turn.text = turn.file ? clipFile(turn.file, cap) : clip(turn.text, cap);
         }
 
         return collapsed;
@@ -186,7 +202,7 @@ class ConversationBuffer {
         ].join('\n');
     }
 
-    /** The prompt to hand to `ctx ask`. Compacts first, so it always fits. */
+    /** The prompt for the local model. Compacts first, so it always fits. */
     render() {
         this.compact();
 

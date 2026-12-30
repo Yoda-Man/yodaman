@@ -16,7 +16,9 @@ const STORAGE_KEY_PREFIX = 'stardust_live_';
 
 // ── Store internals ──
 
-let _snapshot = { changes: [], ready: false, graphStatus: 'unavailable' };
+const EMPTY_SNAPSHOT = { changes: [], ready: false, graphStatus: 'unavailable' };
+let _root;
+let _snapshot = EMPTY_SNAPSHOT;
 let _activity = [];
 let _connected = false;
 let _pulse = 0;
@@ -53,7 +55,7 @@ export function useStardustLive(projectRoot) {
     const seedFromRest = useCallback(async (root) => {
         try {
             const data = await api.stardustBoard(root);
-            if (data && data.ready !== undefined) {
+            if (root === projectRef.current && data && data.ready !== undefined) {
                 _snapshot = data;
                 notify();
             }
@@ -87,6 +89,7 @@ export function useStardustLive(projectRoot) {
         };
 
         ws.onmessage = (event) => {
+            if (wsRef.current !== ws) return;
             try {
                 const msg = JSON.parse(event.data);
                 if (msg.type === 'snapshot') {
@@ -118,6 +121,13 @@ export function useStardustLive(projectRoot) {
     }, [seedFromRest]);
 
     useEffect(() => {
+        // The store outlives a switch: never show one workspace's board as another's.
+        if (_root !== projectRoot) {
+            _root = projectRoot;
+            _snapshot = EMPTY_SNAPSHOT;
+            _activity = [];
+            notify();
+        }
         seedFromRest(projectRoot);
         connect(projectRoot);
 

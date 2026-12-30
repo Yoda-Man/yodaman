@@ -1,0 +1,2 @@
+- [x] 1.1 Package with `--publish never` in `.github/workflows/release.yml`
+- [x] 1.2 Add a guard test that fails without it

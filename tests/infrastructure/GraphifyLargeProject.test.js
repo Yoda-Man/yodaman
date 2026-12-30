@@ -261,7 +261,9 @@ describe('map: files that no longer exist', () => {
             { id: 'l', label: 'l', source_file: 'frontend/UIPanel.js' },
             { id: 'concept', label: 'Architecture' }
         ];
-        const links = [{ source: 'alive', target: 'n' }, { source: 'n', target: 'l' }, { source: 'alive', target: 'concept' }];
+        nodes.push({ id: 'min', label: 'e', source_file: 'vis.min.js' });
+        fs.writeFileSync(path.join(workspace, 'vis.min.js'), 'e');   // exists, but its symbols mean nothing
+        const links = [{ source: 'alive', target: 'min' }, { source: 'alive', target: 'n' }, { source: 'n', target: 'l' }, { source: 'alive', target: 'concept' }];
         fs.writeFileSync(path.join(workspace, 'graphify-out', 'graph.json'), JSON.stringify({ nodes, links }));
     });
     afterEach(() => fs.rmSync(workspace, { recursive: true, force: true }));

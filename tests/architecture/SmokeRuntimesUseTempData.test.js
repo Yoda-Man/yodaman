@@ -55,3 +55,9 @@ test('the scan finds the runtime spawns (so the check below measures something)'
 test.each(starters)('%s gives the runtime its own YODAMAN_DATA_DIR', (_file, call) => {
     expect(call).toMatch(/YODAMAN_DATA_DIR/);
 });
+
+// A gate runtime watches the user's registered workspaces: their edits during a
+// run re-indexed those workspaces in the real ctx store and starved the model.
+test.each(starters.filter(([file]) => file.startsWith('scripts')))('%s does not re-index the user\'s workspaces', (_file, call) => {
+    expect(call).toMatch(/NO_REINDEX/);
+});
